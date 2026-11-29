@@ -75,7 +75,7 @@ async def cmd_spin(event, db: AsyncSession):
 
     winter_line = ""
     from utils.winter import award_snowflakes, get_or_create_winter_progress, is_winter_event_active
-    if is_winter_event_active():
+    if is_winter_event_active(user_id=user_id):
         snow_won = await award_snowflakes(db, user, config.SNOWFLAKE_SPIN_BONUS)
         winter_line = f"\n❄️ <b>Winter Bonus:</b> +{snow_won} Snowflakes!"
         if random.random() < 0.10:
@@ -128,7 +128,7 @@ async def cmd_daily(message: Message, db: AsyncSession):
 
     winter_line = ""
     from utils.winter import award_snowflakes, is_winter_event_active
-    if is_winter_event_active():
+    if is_winter_event_active(user_id=user.user_id):
         snow_won = await award_snowflakes(db, user, random.randint(config.SNOWFLAKE_DAILY_MIN, config.SNOWFLAKE_DAILY_MAX))
         winter_line = f"\n❄️ <b>Winter Bonus:</b> +{snow_won} Snowflakes!"
 
@@ -584,7 +584,7 @@ async def handle_trivia_answer(callback: CallbackQuery, db: AsyncSession):
         user.coins += reward
         winter_line = ""
         from utils.winter import award_snowflakes, is_winter_event_active
-        if is_winter_event_active():
+        if is_winter_event_active(user_id=play_id):
             snow_won = await award_snowflakes(db, user, config.SNOWFLAKE_TRIVIA_BONUS)
             winter_line = f"\n❄️ <b>Winter Bonus:</b> +{snow_won} Snowflakes!"
         await db.commit()        

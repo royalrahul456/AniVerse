@@ -529,7 +529,7 @@ async def cmd_catch(message: Message, db: AsyncSession, bot):
 
         snow_line = ""
         from utils.winter import award_snowflakes, is_winter_event_active
-        if is_winter_event_active():
+        if is_winter_event_active(user_id=user_id):
             user.winter_catches = (user.winter_catches or 0) + 1
             base_snow = random.randint(config.SNOWFLAKE_CATCH_MIN, config.SNOWFLAKE_CATCH_MAX)
             if character.rarity.lower() == config.WINTER_RARITY_NAME.lower():

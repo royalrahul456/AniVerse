@@ -15,11 +15,25 @@ def get_ist_now() -> datetime.datetime:
     return datetime.datetime.now(IST_TZ)
 
 
-def is_winter_event_active(now: Optional[datetime.datetime] = None) -> bool:
-    """Return True if the Winter Event is enabled and within Dec 1 - Dec 25."""
+def is_privileged_tester(user_id: Optional[int]) -> bool:
+    """Return True if user is an Owner, Co-Owner, or Developer."""
+    if not user_id:
+        return False
+    privileged = set(
+        getattr(config, "OWNER_IDS", [])
+        + getattr(config, "COOWNER_IDS", [])
+        + getattr(config, "DEVELOPER_IDS", [])
+    )
+    return user_id in privileged
+
+
+def is_winter_event_active(now: Optional[datetime.datetime] = None, user_id: Optional[int] = None) -> bool:
+    """Return True if the Winter Event is enabled and within Dec 1 - Dec 25 (or user is Owner/Co-Owner/Developer)."""
     from utils.settings import get_winter_event_enabled
     if not get_winter_event_enabled():
         return False
+    if is_privileged_tester(user_id):
+        return True
     now = now or get_ist_now()
     return (
         now.month == config.WINTER_EVENT_MONTH
@@ -27,20 +41,22 @@ def is_winter_event_active(now: Optional[datetime.datetime] = None) -> bool:
     )
 
 
-def is_blizzard_active(now: Optional[datetime.datetime] = None) -> bool:
+def is_blizzard_active(now: Optional[datetime.datetime] = None, user_id: Optional[int] = None) -> bool:
     """Return True during Blizzard Hours (weekends or Dec 24-25)."""
     now = now or get_ist_now()
-    if not is_winter_event_active(now):
+    if not is_winter_event_active(now, user_id=user_id):
         return False
     return now.weekday() >= 5 or now.day in (24, 25)
 
 
-def get_event_day(now: Optional[datetime.datetime] = None) -> Optional[int]:
-    """Return the current event day (1..25) or None if outside Dec 1-25."""
+def get_event_day(now: Optional[datetime.datetime] = None, user_id: Optional[int] = None) -> Optional[int]:
+    """Return the current event day (1..25) or 1 for privileged testers outside Dec 1-25."""
     now = now or get_ist_now()
-    if not is_winter_event_active(now):
+    if not is_winter_event_active(now, user_id=user_id):
         return None
-    return now.day
+    if now.month == config.WINTER_EVENT_MONTH and config.WINTER_EVENT_START_DAY <= now.day <= config.WINTER_EVENT_END_DAY:
+        return now.day
+    return 1
 
 
 async def get_or_create_winter_progress(db: AsyncSession, user_id: int) -> WinterEventProgress:
@@ -64,7 +80,7 @@ async def award_snowflakes(
     """Award Snowflakes to a user and update their WinterEventProgress total."""
     if base_amount <= 0:
         return 0
-    amount = base_amount * 2 if (apply_blizzard and is_blizzard_active()) else base_amount
+    amount = base_amount * 2 if (apply_blizzard and is_blizzard_active(user_id=user.user_id)) else base_amount
     user.snowflakes = (user.snowflakes or 0) + amount
     progress = await get_or_create_winter_progress(db, user.user_id)
     progress.snowflakes_earned = (progress.snowflakes_earned or 0) + amount

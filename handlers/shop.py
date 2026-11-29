@@ -112,7 +112,7 @@ async def cmd_shop(event, db: AsyncSession):
             builder.row(InlineKeyboardButton(text=label, callback_data=f"buy_theme_{key}"))
 
     from utils.winter import is_winter_event_active
-    if is_winter_event_active():
+    if is_winter_event_active(user_id=user_id):
         builder.row(InlineKeyboardButton(text="❄️ Winter Event Shop (Snowflakes)", callback_data="winter_shop"))
 
     if is_group:

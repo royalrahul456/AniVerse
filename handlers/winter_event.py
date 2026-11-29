@@ -144,9 +144,9 @@ async def cmd_winter_hub(event, db: AsyncSession):
     await db.commit()
 
     now = get_ist_now()
-    active = is_winter_event_active(now)
-    day = get_event_day(now)
-    blizzard = is_blizzard_active(now)
+    active = is_winter_event_active(now, user_id=user.user_id)
+    day = get_event_day(now, user_id=user.user_id)
+    blizzard = is_blizzard_active(now, user_id=user.user_id)
 
     status_line = (
         f"📅 <b>Event Day:</b> {day}/25 (Dec 1 – Dec 25)"
@@ -185,12 +185,12 @@ async def cmd_winter_hub(event, db: AsyncSession):
 @router.callback_query(F.data == "winter_advent")
 @router.message(Command("advent"))
 async def cmd_advent(event, db: AsyncSession):
-    if not is_winter_event_active():
+    if not is_winter_event_active(user_id=event.from_user.id):
         await _reply_or_edit(event, _event_inactive_text())
         return
 
     now = get_ist_now()
-    day = now.day
+    day = get_event_day(now, user_id=event.from_user.id) or 1
     today_str = now.strftime("%Y-%m-%d")
 
     user = await get_or_create_user(db, event.from_user.id, event.from_user.username, event.from_user.first_name)
@@ -232,12 +232,12 @@ async def cmd_advent(event, db: AsyncSession):
 
 @router.callback_query(F.data == "winter_advent_claim")
 async def cb_advent_claim(callback: CallbackQuery, db: AsyncSession):
-    if not is_winter_event_active():
+    if not is_winter_event_active(user_id=callback.from_user.id):
         await callback.answer("Winter Event is not active!", show_alert=True)
         return
 
     now = get_ist_now()
-    day = now.day
+    day = get_event_day(now, user_id=callback.from_user.id) or 1
     today_str = now.strftime("%Y-%m-%d")
 
     user = await get_or_create_user(db, callback.from_user.id, callback.from_user.username, callback.from_user.first_name)
@@ -294,7 +294,7 @@ async def cb_advent_claim(callback: CallbackQuery, db: AsyncSession):
 @router.callback_query(F.data == "winter_snowball")
 @router.message(Command("snowball"))
 async def cmd_snowball(event, db: AsyncSession):
-    if not is_winter_event_active():
+    if not is_winter_event_active(user_id=event.from_user.id):
         await _reply_or_edit(event, _event_inactive_text())
         return
 
@@ -407,7 +407,7 @@ async def _distribute_boss_rewards(db: AsyncSession, boss: WinterBoss):
 @router.callback_query(F.data == "winter_boss")
 @router.message(Command("boss"))
 async def cmd_boss(event, db: AsyncSession):
-    if not is_winter_event_active():
+    if not is_winter_event_active(user_id=event.from_user.id):
         await _reply_or_edit(event, _event_inactive_text())
         return
 
@@ -442,7 +442,7 @@ async def cmd_boss(event, db: AsyncSession):
 
 
 async def _perform_boss_attack(event, db: AsyncSession, spend_snow: bool = False):
-    if not is_winter_event_active():
+    if not is_winter_event_active(user_id=event.from_user.id):
         await _reply_or_edit(event, _event_inactive_text())
         return
 
@@ -561,7 +561,7 @@ async def cb_santa_info(callback: CallbackQuery, db: AsyncSession):
 
 @router.message(Command("santa"))
 async def cmd_santa(message: Message, db: AsyncSession):
-    if not is_winter_event_active():
+    if not is_winter_event_active(user_id=message.from_user.id):
         await message.reply(_event_inactive_text(), parse_mode="HTML")
         return
 
@@ -681,7 +681,7 @@ async def cmd_winterbox(event, db: AsyncSession):
 @router.callback_query(F.data == "winter_shop")
 @router.message(Command("wintershop"))
 async def cmd_wintershop(event, db: AsyncSession):
-    if not is_winter_event_active():
+    if not is_winter_event_active(user_id=event.from_user.id):
         await _reply_or_edit(event, _event_inactive_text())
         return
 
@@ -704,7 +704,7 @@ async def cmd_wintershop(event, db: AsyncSession):
 
 @router.callback_query(F.data.startswith("winter_buy_"))
 async def cb_winter_buy(callback: CallbackQuery, db: AsyncSession):
-    if not is_winter_event_active():
+    if not is_winter_event_active(user_id=callback.from_user.id):
         await callback.answer("Winter Event is not active!", show_alert=True)
         return
 
@@ -829,7 +829,7 @@ async def cmd_toggleevent(event, db: AsyncSession):
             new_state = not current
 
     set_winter_event_enabled(new_state)
-    active_now = is_winter_event_active()
+    active_now = is_winter_event_active(user_id=event.from_user.id)
     state_label = "🟢 <b>ON (Enabled)</b>" if new_state else "🔴 <b>OFF (Disabled)</b>"
     date_note = (
         "Live right now (Dec 1 – Dec 25)!"
