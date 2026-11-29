@@ -27,6 +27,15 @@ def is_privileged_tester(user_id: Optional[int]) -> bool:
     return user_id in privileged
 
 
+def is_premium_user(user: Optional[User]) -> bool:
+    """Return True if user has active VIP/Premium status or is Owner/Co-Owner/Developer."""
+    if not user:
+        return False
+    if is_privileged_tester(user.user_id):
+        return True
+    return bool(user.premium_until and user.premium_until > datetime.datetime.utcnow())
+
+
 def is_winter_event_active(now: Optional[datetime.datetime] = None, user_id: Optional[int] = None) -> bool:
     """Return True if the Winter Event is enabled and within Dec 1 - Dec 25 (or user is Owner/Co-Owner/Developer)."""
     from utils.settings import get_winter_event_enabled
@@ -76,11 +85,14 @@ async def award_snowflakes(
     user: User,
     base_amount: int,
     apply_blizzard: bool = True,
+    apply_vip: bool = True,
 ) -> int:
-    """Award Snowflakes to a user and update their WinterEventProgress total."""
+    """Award Snowflakes to a user (with Blizzard 2x and VIP 1.5x multipliers) and update WinterEventProgress."""
     if base_amount <= 0:
         return 0
     amount = base_amount * 2 if (apply_blizzard and is_blizzard_active(user_id=user.user_id)) else base_amount
+    if apply_vip and is_premium_user(user):
+        amount = int(round(amount * 1.5))
     user.snowflakes = (user.snowflakes or 0) + amount
     progress = await get_or_create_winter_progress(db, user.user_id)
     progress.snowflakes_earned = (progress.snowflakes_earned or 0) + amount

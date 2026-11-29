@@ -24,6 +24,7 @@ from utils.winter import (
     get_or_create_winter_progress,
     get_random_character_by_rarity,
     is_blizzard_active,
+    is_premium_user,
     is_winter_event_active,
     roll_winter_box_character,
     spawn_next_winter_boss,
@@ -141,7 +142,7 @@ async def _send_character_pull(event, char: Character, caption: str, reply_marku
     await _reply_or_edit(event, caption, reply_markup)
 
 
-def _hub_keyboard(boxes: int = 0):
+def _hub_keyboard(boxes: int = 0, is_vip: bool = False):
     builder = InlineKeyboardBuilder()
     builder.row(
         InlineKeyboardButton(text="📅 Advent Calendar", callback_data="winter_advent"),
@@ -155,7 +156,10 @@ def _hub_keyboard(boxes: int = 0):
         InlineKeyboardButton(text="🎅 Secret Santa", callback_data="winter_santa"),
         InlineKeyboardButton(text="🛍️ Winter Shop", callback_data="winter_shop"),
     )
-    builder.row(InlineKeyboardButton(text="🏆 Leaderboard", callback_data="winter_top_snowflakes"))
+    row_bottom = [InlineKeyboardButton(text="🏆 Leaderboard", callback_data="winter_top_snowflakes")]
+    if is_vip:
+        row_bottom.append(InlineKeyboardButton(text="👑 VIP Daily Gift", callback_data="winter_vip_gift"))
+    builder.row(*row_bottom)
     if boxes > 0:
         builder.row(InlineKeyboardButton(text=f"🎁 Open Mystery Box ({boxes})", callback_data="winter_open_box"))
     return builder.as_markup()
@@ -184,25 +188,33 @@ async def cmd_winter_hub(event, db: AsyncSession):
         else "❄️ <b>Weather:</b> Gentle Snowfall (2× on Weekends & Dec 24–25)"
     )
 
+    is_vip = is_premium_user(user)
+    vip_line = (
+        "\n👑 <b>VIP Perks Active:</b> 1.5× ❄️ Drops • 20% Off Shop • 8 Snowballs • 30m Boss CD\n"
+        if is_vip
+        else ""
+    )
+
     text = (
         "❄️ <b>AniVerse Frostfall Festival (Dec 1 – 25)</b> 🎄\n\n"
         + format_blockquote(
             f"{status_line}\n"
-            f"{weather_line}\n\n"
+            f"{weather_line}{vip_line}\n"
             f"❄️ <b>Your Snowflakes:</b> {(user.snowflakes or 0):,}\n"
             f"🎁 <b>Mystery Boxes:</b> {progress.winter_boxes or 0}\n"
             f"☃️ <b>Winter Catches:</b> {user.winter_catches or 0}\n\n"
             "<b>Commands:</b>\n"
             "• <code>/advent</code> — 25-day gift calendar\n"
             "• <code>/winterquests</code> — Daily quests (+1 🎁 Box)\n"
-            "• <code>/snowball</code> — Throw snowballs (5/day)\n"
+            "• <code>/snowball</code> — Throw snowballs (5/day, VIP: 8)\n"
             "• <code>/boss</code> &amp; <code>/attack</code> — Multi-tier Frost Boss\n"
             "• <code>/santa</code> — Secret Santa (<code>/santa random</code>)\n"
-            "• <code>/wintershop</code> — Spend Snowflakes\n"
+            "• <code>/wintershop</code> — Spend Snowflakes (VIP: 20% Off)\n"
+            "• <code>/vipwinter</code> — Daily VIP Winter Gift\n"
             "• <code>/wintertop</code> — Event Leaderboards"
         )
     )
-    await _reply_or_edit(event, text, _hub_keyboard(progress.winter_boxes or 0))
+    await _reply_or_edit(event, text, _hub_keyboard(progress.winter_boxes or 0, is_vip=is_vip))
 
 
 # ----------------------------------------------------
@@ -290,8 +302,10 @@ async def cb_advent_claim(callback: CallbackQuery, db: AsyncSession):
         return
 
     spec = _advent_reward_for_day(day)
-    user.coins += spec["gold"]
-    snow_added = await award_snowflakes(db, user, spec["snowflakes"], apply_blizzard=False)
+    is_vip = is_premium_user(user)
+    gold_reward = int(spec["gold"] * 1.5) if is_vip else spec["gold"]
+    user.coins += gold_reward
+    snow_added = await award_snowflakes(db, user, spec["snowflakes"], apply_blizzard=False, apply_vip=False)
     progress.winter_boxes = (progress.winter_boxes or 0) + spec["boxes"]
     progress.last_advent_date = today_str
     claimed_days.append(str(day))
@@ -315,10 +329,11 @@ async def cb_advent_claim(callback: CallbackQuery, db: AsyncSession):
     await db.commit()
 
     extra = ("\n" + "\n".join(bonus_lines)) if bonus_lines else ""
+    vip_gold_note = " (👑 1.5× VIP)" if is_vip else ""
     text = (
         f"🎄 <b>Advent Day {day} Claimed!</b>\n\n"
         + format_blockquote(
-            f"🪙 <b>+{spec['gold']:,} {config.CURRENCY_NAME}</b>\n"
+            f"🪙 <b>+{gold_reward:,} {config.CURRENCY_NAME}</b>{vip_gold_note}\n"
             f"❄️ <b>+{snow_added} Snowflakes</b>"
             f"{extra}\n\n"
             f"📦 <b>Total Claimed:</b> {len(claimed_days)}/25 Days"
@@ -431,10 +446,11 @@ async def cmd_snowball(event, db: AsyncSession):
         progress.snowball_count = 0
         progress.last_snowball_date = today_str
 
-    if progress.snowball_count >= SNOWBALL_DAILY_LIMIT:
+    daily_limit = 8 if is_premium_user(user) else SNOWBALL_DAILY_LIMIT
+    if progress.snowball_count >= daily_limit:
         msg = (
             "☃️ <b>Snowball Limit Reached!</b>\n\n"
-            + format_blockquote(f"You've thrown all <b>{SNOWBALL_DAILY_LIMIT}/{SNOWBALL_DAILY_LIMIT}</b> snowballs today! Come back tomorrow.")
+            + format_blockquote(f"You've thrown all <b>{daily_limit}/{daily_limit}</b> snowballs today! Come back tomorrow.")
         )
         builder = InlineKeyboardBuilder()
         builder.row(InlineKeyboardButton(text="🔙 Winter Hub", callback_data="winter_hub"))
@@ -487,10 +503,10 @@ async def cmd_snowball(event, db: AsyncSession):
             )
 
     await db.commit()
-    remaining = SNOWBALL_DAILY_LIMIT - progress.snowball_count
+    remaining = daily_limit - progress.snowball_count
     text = (
         "☃️ <b>SNOWBALL FIGHT!</b>\n\n"
-        + format_blockquote(f"{outcome}\n\n🎯 <b>Throws left today:</b> {remaining}/{SNOWBALL_DAILY_LIMIT}")
+        + format_blockquote(f"{outcome}\n\n🎯 <b>Throws left today:</b> {remaining}/{daily_limit}")
     )
     builder = InlineKeyboardBuilder()
     if remaining > 0:
@@ -601,6 +617,8 @@ async def _perform_boss_attack(event, db: AsyncSession, spend_snow: bool = False
     if boss.defeated:
         boss = await spawn_next_winter_boss(db, (boss.level or 1) + 1)
 
+    is_vip = is_premium_user(user)
+    cooldown_secs = (BOSS_COOLDOWN_SECONDS // 2) if is_vip else BOSS_COOLDOWN_SECONDS
     now_ts = int(time.time())
     if spend_snow:
         if (user.snowflakes or 0) < 10:
@@ -612,8 +630,8 @@ async def _perform_boss_attack(event, db: AsyncSession, spend_snow: bool = False
         user.snowflakes -= 10
     else:
         elapsed = now_ts - (progress.last_boss_attack_at or 0)
-        if elapsed < BOSS_COOLDOWN_SECONDS:
-            rem = BOSS_COOLDOWN_SECONDS - elapsed
+        if elapsed < cooldown_secs:
+            rem = cooldown_secs - elapsed
             mins = max(1, rem // 60)
             if isinstance(event, CallbackQuery):
                 await event.answer(f"Cooldown! Wait {mins}m or use Power Strike (10 ❄️).", show_alert=True)
@@ -633,6 +651,8 @@ async def _perform_boss_attack(event, db: AsyncSession, spend_snow: bool = False
 
     if spend_snow:
         dmg += 60
+    if is_vip:
+        dmg += 40
 
     boss.current_hp = max(0, boss.current_hp - dmg)
     progress.boss_damage = (progress.boss_damage or 0) + dmg
@@ -863,12 +883,15 @@ async def cmd_wintershop(event, db: AsyncSession):
         return
 
     user = await get_or_create_user(db, event.from_user.id, event.from_user.username, event.from_user.first_name)
-    lines = [f"❄️ <b>Your Snowflakes:</b> {(user.snowflakes or 0):,}\n"]
+    is_vip = is_premium_user(user)
+    vip_header = "👑 <b>VIP Discount Active:</b> 20% OFF all items!\n" if is_vip else ""
+    lines = [f"{vip_header}❄️ <b>Your Snowflakes:</b> {(user.snowflakes or 0):,}\n"]
     builder = InlineKeyboardBuilder()
 
     for key, item in WINTER_SHOP_ITEMS.items():
-        lines.append(f"{item['emoji']} <b>{item['name']}</b> — <b>{item['cost']} ❄️</b>\n<i>{item['desc']}</i>")
-        builder.row(InlineKeyboardButton(text=f"{item['emoji']} {item['name']} ({item['cost']} ❄️)", callback_data=f"winter_buy_{key}"))
+        cost = int(round(item["cost"] * 0.8)) if is_vip else item["cost"]
+        lines.append(f"{item['emoji']} <b>{item['name']}</b> — <b>{cost} ❄️</b>\n<i>{item['desc']}</i>")
+        builder.row(InlineKeyboardButton(text=f"{item['emoji']} {item['name']} ({cost} ❄️)", callback_data=f"winter_buy_{key}"))
 
     builder.row(
         InlineKeyboardButton(text="🎨 Profile Themes (/shop)", callback_data="dm_shop"),
@@ -892,11 +915,13 @@ async def cb_winter_buy(callback: CallbackQuery, db: AsyncSession):
         return
 
     user = await get_or_create_user(db, callback.from_user.id, callback.from_user.username, callback.from_user.first_name)
-    if (user.snowflakes or 0) < item["cost"]:
-        await callback.answer(f"Need {item['cost']} ❄️ Snowflakes! You have {user.snowflakes or 0} ❄️.", show_alert=True)
+    is_vip = is_premium_user(user)
+    cost = int(round(item["cost"] * 0.8)) if is_vip else item["cost"]
+    if (user.snowflakes or 0) < cost:
+        await callback.answer(f"Need {cost} ❄️ Snowflakes! You have {user.snowflakes or 0} ❄️.", show_alert=True)
         return
 
-    user.snowflakes -= item["cost"]
+    user.snowflakes -= cost
 
     if item_key in ("box_normal", "box_frost"):
         await db.commit()
@@ -1032,4 +1057,63 @@ async def cmd_toggleevent(event, db: AsyncSession):
         "⚙️ <b>Winter Event Toggle</b>\n\n"
         + format_blockquote(f"<b>Status:</b> {state_label}\nℹ️ {date_note}")
     )
+    await _reply_or_edit(event, text, builder.as_markup())
+
+
+# ----------------------------------------------------
+# 9. VIP DAILY WINTER GIFT (/vipwinter)
+# ----------------------------------------------------
+@router.callback_query(F.data == "winter_vip_gift")
+@router.message(Command("vipwinter"))
+async def cmd_vip_winter(event, db: AsyncSession):
+    if not is_winter_event_active(user_id=event.from_user.id):
+        await _reply_or_edit(event, _event_inactive_text())
+        return
+
+    user = await get_or_create_user(db, event.from_user.id, event.from_user.username, event.from_user.first_name)
+    if not is_premium_user(user):
+        msg = (
+            "👑 <b>VIP Daily Winter Gift</b>\n\n"
+            + format_blockquote(
+                "This exclusive daily reward is for <b>VIP / Premium</b> trainers!\n"
+                "Check <code>/vipplan</code> to unlock 1.5× ❄️ drops, 20% off Winter Shop, 8 snowballs/day, and daily VIP gifts!"
+            )
+        )
+        await _reply_or_edit(event, msg)
+        return
+
+    now = get_ist_now()
+    today_str = now.strftime("%Y-%m-%d")
+    progress = await get_or_create_winter_progress(db, user.user_id)
+    if progress.last_vip_winter_date == today_str:
+        msg = (
+            "👑 <b>VIP Daily Winter Gift</b>\n\n"
+            + format_blockquote("✅ You've already claimed today's VIP Winter Gift! Come back tomorrow.")
+        )
+        builder = InlineKeyboardBuilder()
+        builder.row(InlineKeyboardButton(text="🔙 Winter Hub", callback_data="winter_hub"))
+        await _reply_or_edit(event, msg, builder.as_markup())
+        return
+
+    progress.last_vip_winter_date = today_str
+    user.coins += 500
+    snow_added = await award_snowflakes(db, user, 75, apply_blizzard=False, apply_vip=False)
+    got_box = random.random() < 0.35
+    if got_box:
+        progress.winter_boxes = (progress.winter_boxes or 0) + 1
+    await db.commit()
+
+    box_line = "\n🎁 <b>Bonus Luck:</b> +1× Winter Mystery Box!" if got_box else ""
+    text = (
+        "👑 <b>VIP Daily Winter Gift Claimed!</b>\n\n"
+        + format_blockquote(
+            f"❄️ <b>+{snow_added} Snowflakes</b>\n"
+            f"🪙 <b>+500 {config.CURRENCY_NAME}</b>"
+            f"{box_line}"
+        )
+    )
+    builder = InlineKeyboardBuilder()
+    if (progress.winter_boxes or 0) > 0:
+        builder.row(InlineKeyboardButton(text=f"🎁 Open Mystery Box ({progress.winter_boxes})", callback_data="winter_open_box"))
+    builder.row(InlineKeyboardButton(text="🔙 Winter Hub", callback_data="winter_hub"))
     await _reply_or_edit(event, text, builder.as_markup())

@@ -101,7 +101,7 @@ ALL_BOT_COMMANDS = {
     "games", "spin", "daily", "weekly", "monthly", "yearly", "coinflip",
     "dice", "dart", "trivia", "endmines", "mines", "scramble", "rob", "xo", "tictactoe",
     # Winter Event
-    "winter", "event", "advent", "winterquests", "quests", "snowball", "boss", "attack", "santa", "wintershop", "winterbox", "wintertop", "toggleevent", "wintertoggle",
+    "winter", "event", "advent", "winterquests", "quests", "snowball", "boss", "attack", "santa", "wintershop", "winterbox", "wintertop", "vipwinter", "toggleevent", "wintertoggle",
     # Catch & Guess
     "guess", "catch", "snatch", "nameguess", "togglenameguess",
     # Spawns & Settings
@@ -445,6 +445,7 @@ async def main():
         BotCommand(command="santa", description="🎅 Send a Secret Santa gift"),
         BotCommand(command="wintershop", description="🛍️ Spend Snowflakes in Winter Shop"),
         BotCommand(command="wintertop", description="🏆 Winter Event Leaderboards"),
+        BotCommand(command="vipwinter", description="👑 Claim daily VIP Winter Gift"),
         BotCommand(command="mines", description="💣 Start a 5x5 Mines game"),
         BotCommand(command="endmines", description="🛑 Quit active Mines game"),
         BotCommand(command="spin", description="🌀 Spin the Lucky Wheel (3x daily)"),
