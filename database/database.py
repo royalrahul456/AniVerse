@@ -120,6 +120,18 @@ async def init_db():
 
     async with engine.begin() as conn:
         try:
+            await conn.execute(text("ALTER TABLE users ADD COLUMN snowflakes INTEGER DEFAULT 0"))
+        except Exception:
+            pass
+
+    async with engine.begin() as conn:
+        try:
+            await conn.execute(text("ALTER TABLE users ADD COLUMN winter_catches INTEGER DEFAULT 0"))
+        except Exception:
+            pass
+
+    async with engine.begin() as conn:
+        try:
             await conn.execute(text("ALTER TABLE user_daily_limits ADD COLUMN last_vip_claim_at BIGINT DEFAULT 0"))
         except Exception:
             pass

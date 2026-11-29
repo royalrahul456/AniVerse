@@ -527,6 +527,16 @@ async def cmd_catch(message: Message, db: AsyncSession, bot):
         user.coins += coins_won
         user.total_catches += 1
 
+        snow_line = ""
+        from utils.winter import award_snowflakes, is_winter_event_active
+        if is_winter_event_active():
+            user.winter_catches = (user.winter_catches or 0) + 1
+            base_snow = random.randint(config.SNOWFLAKE_CATCH_MIN, config.SNOWFLAKE_CATCH_MAX)
+            if character.rarity.lower() == config.WINTER_RARITY_NAME.lower():
+                base_snow += config.SNOWFLAKE_WINTER_RARITY_BONUS
+            snow_won = await award_snowflakes(db, user, base_snow)
+            snow_line = f"\n❄️ <b>+{snow_won} Snowflakes</b> earned!"
+
         user_char = UserCharacter(user_id=user_id, character_id=character.id, nickname=character.name)
         db.add(user_char)
 
@@ -546,6 +556,7 @@ async def cmd_catch(message: Message, db: AsyncSession, bot):
                 f"{r_emoji} <b>RARITY:</b> {character.rarity}\n"
                 f"⏱️ <b>TIME:</b> {seconds_taken}s\n"
                 f"{get_emoji('coin')} <b>+{coins_won} {config.CURRENCY_EMOJI}</b> earned!"
+                f"{snow_line}"
             )
         )
         builder = InlineKeyboardBuilder()

@@ -16,7 +16,7 @@ from sqlalchemy import select, delete, func
 import config
 from database.database import init_db, AsyncSessionLocal
 from database.models import Character, RarityType, UserDailyLimit, BotAdmin, GroupSettings, User
-from handlers import start, profile, catch, shop, games, trade, admin, xo, inline_query, redeem, auction, social
+from handlers import start, profile, catch, shop, games, trade, admin, xo, inline_query, redeem, auction, social, winter_event
 
 if sys.platform == "win32":
     try:
@@ -100,6 +100,8 @@ ALL_BOT_COMMANDS = {
     # Games & Arcade
     "games", "spin", "daily", "weekly", "monthly", "yearly", "coinflip",
     "dice", "dart", "trivia", "endmines", "mines", "scramble", "rob", "xo", "tictactoe",
+    # Winter Event
+    "winter", "event", "advent", "snowball", "boss", "attack", "santa", "wintershop", "winterbox", "wintertop", "toggleevent", "wintertoggle",
     # Catch & Guess
     "guess", "catch", "snatch", "nameguess", "togglenameguess",
     # Spawns & Settings
@@ -513,6 +515,7 @@ async def main():
     dp.include_router(redeem.router)
     dp.include_router(auction.router)
     dp.include_router(social.router)
+    dp.include_router(winter_event.router)
 
     # background tasks
     async def auction_background_loop():

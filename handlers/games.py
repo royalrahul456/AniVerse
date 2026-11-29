@@ -72,6 +72,17 @@ async def cmd_spin(event, db: AsyncSession):
     user = await get_or_create_user(db, user_id, event.from_user.username, event.from_user.first_name)
     won_coins = random.choice(config.SPIN_REWARDS)
     user.coins += won_coins
+
+    winter_line = ""
+    from utils.winter import award_snowflakes, get_or_create_winter_progress, is_winter_event_active
+    if is_winter_event_active():
+        snow_won = await award_snowflakes(db, user, config.SNOWFLAKE_SPIN_BONUS)
+        winter_line = f"\n❄️ <b>Winter Bonus:</b> +{snow_won} Snowflakes!"
+        if random.random() < 0.10:
+            prog = await get_or_create_winter_progress(db, user_id)
+            prog.winter_boxes = (prog.winter_boxes or 0) + 1
+            winter_line += "\n🎁 <b>JACKPOT:</b> +1× Winter Mystery Box!"
+
     await db.commit()
 
     await record_game_play(db, user_id, "spin")
@@ -80,7 +91,8 @@ async def cmd_spin(event, db: AsyncSession):
         "🎰 <b>LUCKY WHEEL SPIN!</b> 🎰\n\n"
         + format_blockquote(
             f"🌀 <i>*The wheel spins rapidly...*</i>\n\n"
-            f"{get_emoji('party')} <b>Land:</b> +{won_coins} {config.CURRENCY_EMOJI} {config.CURRENCY_NAME}!\n"
+            f"{get_emoji('party')} <b>Land:</b> +{won_coins} {config.CURRENCY_EMOJI} {config.CURRENCY_NAME}!"
+            f"{winter_line}\n"
             f"{get_emoji('coin')} <b>Total Balance:</b> {user.coins:,} {config.CURRENCY_NAME}\n"
             f"{get_emoji('target')} <b>Remaining spins today:</b> {2 - current_count}/3"
         )
@@ -113,12 +125,20 @@ async def cmd_daily(message: Message, db: AsyncSession):
     user.daily_streak += 1
     user.coins += reward
     user.last_daily = now
+
+    winter_line = ""
+    from utils.winter import award_snowflakes, is_winter_event_active
+    if is_winter_event_active():
+        snow_won = await award_snowflakes(db, user, random.randint(config.SNOWFLAKE_DAILY_MIN, config.SNOWFLAKE_DAILY_MAX))
+        winter_line = f"\n❄️ <b>Winter Bonus:</b> +{snow_won} Snowflakes!"
+
     await db.commit()
 
     text = (
         f"🔥 <b>{user.daily_streak}-Day Streak Claimed!</b>\n\n"
         + format_blockquote(
-            f"{get_emoji('party')} <b>Reward:</b> +{reward} {config.CURRENCY_EMOJI} {config.CURRENCY_NAME}!\n"
+            f"{get_emoji('party')} <b>Reward:</b> +{reward} {config.CURRENCY_EMOJI} {config.CURRENCY_NAME}!"
+            f"{winter_line}\n"
             f"{get_emoji('target')} <b>Keep your streak going tomorrow!</b>\n"
             f"{get_emoji('coin')} <b>Total Balance:</b> {user.coins:,} {config.CURRENCY_NAME}"
         )
@@ -562,13 +582,19 @@ async def handle_trivia_answer(callback: CallbackQuery, db: AsyncSession):
     if is_correct:
         reward = config.TRIVIA_REWARD
         user.coins += reward
+        winter_line = ""
+        from utils.winter import award_snowflakes, is_winter_event_active
+        if is_winter_event_active():
+            snow_won = await award_snowflakes(db, user, config.SNOWFLAKE_TRIVIA_BONUS)
+            winter_line = f"\n❄️ <b>Winter Bonus:</b> +{snow_won} Snowflakes!"
         await db.commit()        
         card = (
             "🧠 <b>ANIME TRIVIA CHALLENGE!</b>\n\n"
             + format_blockquote(
                 f"❓ <b>Question:</b> {question_data['q']}\n\n"
                 f"{get_emoji('success')} <b>Your Answer:</b> {chosen_opt} (Correct!)\n"
-                f"{get_emoji('party')} <b>Reward:</b> +{reward} Coins!\n"
+                f"{get_emoji('party')} <b>Reward:</b> +{reward} Coins!"
+                f"{winter_line}\n"
                 f"{get_emoji('coin')} <b>Balance:</b> {user.coins:,} Coins"
             )
         )

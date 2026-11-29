@@ -22,7 +22,10 @@ THEMES = {
     "gold": {"name": "Gold VIP Theme", "price": 100000, "emoji": f"{get_emoji('crown')}", "description": "Shining gold crown borders and golden frame accents."},
     "dark": {"name": "Dark Knight Theme", "price": 120000, "emoji": "🦇", "description": "Dark gothic aesthetic with bat accents and black frame."},
     "cyber": {"name": "Neon Cyber Theme", "price": 150000, "emoji": "👾", "description": "Vibrant neon cyan and purple futuristic grid design."},
-    "phoenix": {"name": "Phoenix Theme", "price": 200000, "emoji": "🐦‍🔥", "description": "Blazing fire crimson borders and phoenix emblem accents."}
+    "phoenix": {"name": "Phoenix Theme", "price": 200000, "emoji": "🐦‍🔥", "description": "Blazing fire crimson borders and phoenix emblem accents."},
+    "frost": {"name": "Frostbite Theme", "price": 75000, "emoji": "❄️", "description": "Limited Winter Event icy blue crystal frame accents."},
+    "festive": {"name": "Winter Wonderland Theme", "price": 100000, "emoji": "🎄", "description": "Limited Winter Event festive holiday frame accents."},
+    "aurora": {"name": "Aurora Borealis Theme", "price": 150000, "emoji": "🌌", "description": "Limited Winter Event northern lights frame accents."}
 }
 
 async def send_or_edit_shop(message_obj, cover_media: str, text: str, reply_markup, is_callback: bool):
@@ -107,7 +110,11 @@ async def cmd_shop(event, db: AsyncSession):
         else:
             label = f"{info['emoji']} Buy {info['name']} ({info['price']//1000}k)"
             builder.row(InlineKeyboardButton(text=label, callback_data=f"buy_theme_{key}"))
-            
+
+    from utils.winter import is_winter_event_active
+    if is_winter_event_active():
+        builder.row(InlineKeyboardButton(text="❄️ Winter Event Shop (Snowflakes)", callback_data="winter_shop"))
+
     if is_group:
         builder.row(InlineKeyboardButton(text="🗑️ Close Shop", callback_data="close_menu"))
     else:

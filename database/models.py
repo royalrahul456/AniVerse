@@ -22,6 +22,8 @@ class User(Base):
     premium_tag = Column(String(100), nullable=True)
     selected_theme = Column(String(50), default="default")
     unlocked_themes = Column(Text, default="default")
+    snowflakes = Column(Integer, default=0)
+    winter_catches = Column(Integer, default=0)
 
     characters = relationship("UserCharacter", back_populates="owner", cascade="all, delete-orphan")
     favorite_character = relationship("Character", foreign_keys=[favorite_character_id])
@@ -181,3 +183,31 @@ class BotSetting(Base):
     key = Column(String(50), primary_key=True, index=True)
     value = Column(Text, nullable=False)
     updated_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+class WinterEventProgress(Base):
+    __tablename__ = "winter_event_progress"
+
+    user_id = Column(BigInteger, primary_key=True, index=True)
+    snowflakes_earned = Column(Integer, default=0)
+    advent_days = Column(Text, default="")
+    last_advent_date = Column(String(20), nullable=True)
+    snowball_count = Column(Integer, default=0)
+    last_snowball_date = Column(String(20), nullable=True)
+    santa_count = Column(Integer, default=0)
+    last_santa_date = Column(String(20), nullable=True)
+    boss_damage = Column(Integer, default=0)
+    last_boss_attack_at = Column(BigInteger, default=0)
+    winter_boxes = Column(Integer, default=0)
+
+
+class WinterBoss(Base):
+    __tablename__ = "winter_bosses"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String(100), default="The Frost King")
+    max_hp = Column(Integer, default=50000)
+    current_hp = Column(Integer, default=50000)
+    defeated = Column(Boolean, default=False)
+    defeated_at = Column(DateTime, nullable=True)
+    rewards_distributed = Column(Boolean, default=False)
