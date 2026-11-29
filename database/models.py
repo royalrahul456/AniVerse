@@ -199,15 +199,20 @@ class WinterEventProgress(Base):
     boss_damage = Column(Integer, default=0)
     last_boss_attack_at = Column(BigInteger, default=0)
     winter_boxes = Column(Integer, default=0)
+    daily_quest_date = Column(String(20), nullable=True)
+    daily_catches = Column(Integer, default=0)
+    daily_boss_hits = Column(Integer, default=0)
+    daily_quest_claimed = Column(Boolean, default=False)
 
 
 class WinterBoss(Base):
     __tablename__ = "winter_bosses"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    name = Column(String(100), default="The Frost King")
-    max_hp = Column(Integer, default=50000)
-    current_hp = Column(Integer, default=50000)
+    level = Column(Integer, default=1)
+    name = Column(String(100), default="Frost Goblin King")
+    max_hp = Column(Integer, default=15000)
+    current_hp = Column(Integer, default=15000)
     defeated = Column(Boolean, default=False)
     defeated_at = Column(DateTime, nullable=True)
     rewards_distributed = Column(Boolean, default=False)

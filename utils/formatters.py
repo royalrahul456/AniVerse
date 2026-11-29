@@ -10,7 +10,8 @@ FALLBACK_EMOJIS = {
     "special": "⭐",
     "exclusive": f"{get_emoji('gem')}",
     "celestial": "🌌",
-    "cosmic": "🪐"
+    "cosmic": "🪐",
+    "winter": "❄️"
 }
 
 def get_rarity_emoji(rarity: str) -> str:

@@ -7,7 +7,7 @@ from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.types import CallbackQuery, InlineKeyboardButton, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import config
@@ -26,6 +26,8 @@ from utils.winter import (
     is_blizzard_active,
     is_winter_event_active,
     roll_winter_box_character,
+    spawn_next_winter_boss,
+    sync_daily_quest_date,
 )
 
 router = Router()
@@ -107,21 +109,43 @@ def _event_inactive_text() -> str:
 
 
 async def _reply_or_edit(event, text: str, reply_markup=None):
+    """Safely edit a text message or send a new message if coming from a media message."""
     if isinstance(event, CallbackQuery):
-        try:
-            await event.message.edit_text(text, parse_mode="HTML", reply_markup=reply_markup)
-        except Exception:
-            await event.message.answer(text, parse_mode="HTML", reply_markup=reply_markup)
+        msg = event.message
+        if msg.photo or msg.video or msg.animation:
+            try:
+                await msg.answer(text, parse_mode="HTML", reply_markup=reply_markup)
+            except Exception:
+                pass
+        else:
+            try:
+                await msg.edit_text(text, parse_mode="HTML", reply_markup=reply_markup)
+            except Exception:
+                await msg.answer(text, parse_mode="HTML", reply_markup=reply_markup)
         await event.answer()
     else:
         await event.answer(text, parse_mode="HTML", reply_markup=reply_markup)
+
+
+async def _send_character_pull(event, char: Character, caption: str, reply_markup=None):
+    """Send a character card with its photo when available, falling back to text."""
+    target = event.message if isinstance(event, CallbackQuery) else event
+    if char.image_url:
+        try:
+            await target.answer_photo(char.image_url, caption=caption, parse_mode="HTML", reply_markup=reply_markup)
+            if isinstance(event, CallbackQuery):
+                await event.answer()
+            return
+        except Exception:
+            pass
+    await _reply_or_edit(event, caption, reply_markup)
 
 
 def _hub_keyboard(boxes: int = 0):
     builder = InlineKeyboardBuilder()
     builder.row(
         InlineKeyboardButton(text="📅 Advent Calendar", callback_data="winter_advent"),
-        InlineKeyboardButton(text="🛍️ Winter Shop", callback_data="winter_shop"),
+        InlineKeyboardButton(text="📋 Daily Quests", callback_data="winter_quests"),
     )
     builder.row(
         InlineKeyboardButton(text="☃️ Snowball Fight", callback_data="winter_snowball"),
@@ -129,8 +153,9 @@ def _hub_keyboard(boxes: int = 0):
     )
     builder.row(
         InlineKeyboardButton(text="🎅 Secret Santa", callback_data="winter_santa"),
-        InlineKeyboardButton(text="🏆 Leaderboard", callback_data="winter_top_snowflakes"),
+        InlineKeyboardButton(text="🛍️ Winter Shop", callback_data="winter_shop"),
     )
+    builder.row(InlineKeyboardButton(text="🏆 Leaderboard", callback_data="winter_top_snowflakes"))
     if boxes > 0:
         builder.row(InlineKeyboardButton(text=f"🎁 Open Mystery Box ({boxes})", callback_data="winter_open_box"))
     return builder.as_markup()
@@ -168,10 +193,11 @@ async def cmd_winter_hub(event, db: AsyncSession):
             f"🎁 <b>Mystery Boxes:</b> {progress.winter_boxes or 0}\n"
             f"☃️ <b>Winter Catches:</b> {user.winter_catches or 0}\n\n"
             "<b>Commands:</b>\n"
-            "• <code>/advent</code> — Daily 25-day gift calendar\n"
+            "• <code>/advent</code> — 25-day gift calendar\n"
+            "• <code>/winterquests</code> — Daily quests (+1 🎁 Box)\n"
             "• <code>/snowball</code> — Throw snowballs (5/day)\n"
-            "• <code>/boss</code> &amp; <code>/attack</code> — Raid The Frost King\n"
-            "• <code>/santa</code> — Send Secret Santa gifts\n"
+            "• <code>/boss</code> &amp; <code>/attack</code> — Multi-tier Frost Boss\n"
+            "• <code>/santa</code> — Secret Santa (<code>/santa random</code>)\n"
             "• <code>/wintershop</code> — Spend Snowflakes\n"
             "• <code>/wintertop</code> — Event Leaderboards"
         )
@@ -182,6 +208,20 @@ async def cmd_winter_hub(event, db: AsyncSession):
 # ----------------------------------------------------
 # 1. 25-DAY ADVENT CALENDAR (/advent)
 # ----------------------------------------------------
+def _render_advent_grid(claimed_days: list[str], current_day: int) -> str:
+    claimed_set = set(claimed_days)
+    cells = []
+    for d in range(1, 26):
+        if str(d) in claimed_set:
+            cells.append(f"✅{d:02d}")
+        elif d == current_day:
+            cells.append(f"🎁{d:02d}")
+        else:
+            cells.append(f"🔒{d:02d}")
+    rows = ["  ".join(cells[i : i + 5]) for i in range(0, 25, 5)]
+    return "\n".join(rows)
+
+
 @router.callback_query(F.data == "winter_advent")
 @router.message(Command("advent"))
 async def cmd_advent(event, db: AsyncSession):
@@ -212,6 +252,7 @@ async def cmd_advent(event, db: AsyncSession):
         builder.row(InlineKeyboardButton(text=f"🎁 Claim Day {day} Gift!", callback_data="winter_advent_claim"))
     builder.row(InlineKeyboardButton(text="🔙 Winter Hub", callback_data="winter_hub"))
 
+    grid = _render_advent_grid(claimed_days, day)
     status_msg = (
         f"{get_emoji('success')} <b>Already claimed today!</b> Come back tomorrow."
         if already_claimed
@@ -221,10 +262,10 @@ async def cmd_advent(event, db: AsyncSession):
     text = (
         f"📅 <b>25-Day Advent Calendar — Day {day}/25</b>\n\n"
         + format_blockquote(
+            f"<code>{grid}</code>\n\n"
             f"🎄 <b>{spec['label']}</b>\n"
-            f"🎁 <b>Today's Reward:</b> {reward_preview}\n\n"
-            f"📦 <b>Days Claimed:</b> {len(claimed_days)}/25\n"
-            f"{status_msg}"
+            f"🎁 <b>Today's Reward:</b> {reward_preview}\n"
+            f"📦 <b>Claimed:</b> {len(claimed_days)}/25  |  {status_msg}"
         )
     )
     await _reply_or_edit(event, text, builder.as_markup())
@@ -257,15 +298,16 @@ async def cb_advent_claim(callback: CallbackQuery, db: AsyncSession):
     progress.advent_days = ",".join(claimed_days)
 
     bonus_lines = []
+    pulled_char = None
     if spec["boxes"]:
         bonus_lines.append(f"🎁 <b>+{spec['boxes']}× Winter Mystery Box</b>")
     if spec["rarity"]:
-        char = await get_random_character_by_rarity(db, spec["rarity"])
-        if not char:
-            char = await roll_winter_box_character(db, frost_box=True)
-        if char:
-            db.add(UserCharacter(user_id=user.user_id, character_id=char.id, nickname=char.name))
-            bonus_lines.append(f"{get_rarity_emoji(char.rarity)} <b>New Character:</b> {escape_html(char.name)} ({char.rarity})")
+        pulled_char = await get_random_character_by_rarity(db, spec["rarity"])
+        if not pulled_char:
+            pulled_char = await roll_winter_box_character(db, frost_box=True)
+        if pulled_char:
+            db.add(UserCharacter(user_id=user.user_id, character_id=pulled_char.id, nickname=pulled_char.name))
+            bonus_lines.append(f"{get_rarity_emoji(pulled_char.rarity)} <b>New Character:</b> {escape_html(pulled_char.name)} ({pulled_char.rarity})")
     if spec["tag"]:
         user.premium_tag = spec["tag"]
         bonus_lines.append(f"🏷️ <b>Tag Unlocked:</b> {spec['tag']}")
@@ -284,12 +326,94 @@ async def cb_advent_claim(callback: CallbackQuery, db: AsyncSession):
     )
     builder = InlineKeyboardBuilder()
     builder.row(InlineKeyboardButton(text="🔙 Winter Hub", callback_data="winter_hub"))
-    await callback.message.edit_text(text, parse_mode="HTML", reply_markup=builder.as_markup())
-    await callback.answer(f"Day {day} claimed!", show_alert=False)
+    if pulled_char and pulled_char.image_url:
+        await _send_character_pull(callback, pulled_char, text, builder.as_markup())
+    else:
+        await _reply_or_edit(callback, text, builder.as_markup())
 
 
 # ----------------------------------------------------
-# 2. SNOWBALL FIGHT (/snowball)
+# 2. DAILY WINTER QUESTS (/winterquests)
+# ----------------------------------------------------
+@router.callback_query(F.data == "winter_quests")
+@router.message(Command("winterquests", "quests"))
+async def cmd_winter_quests(event, db: AsyncSession):
+    if not is_winter_event_active(user_id=event.from_user.id):
+        await _reply_or_edit(event, _event_inactive_text())
+        return
+
+    now = get_ist_now()
+    today_str = now.strftime("%Y-%m-%d")
+    user = await get_or_create_user(db, event.from_user.id, event.from_user.username, event.from_user.first_name)
+    progress = await get_or_create_winter_progress(db, user.user_id)
+    sync_daily_quest_date(progress, today_str)
+    if progress.last_snowball_date != today_str:
+        progress.snowball_count = 0
+    await db.commit()
+
+    catches = min(3, progress.daily_catches or 0)
+    snowballs = min(3, progress.snowball_count or 0)
+    boss_hits = min(1, progress.daily_boss_hits or 0)
+    all_done = catches >= 3 and snowballs >= 3 and boss_hits >= 1
+
+    q1 = f"{'✅' if catches >= 3 else '⬜'} Catch 3 Characters (<b>{catches}/3</b>)"
+    q2 = f"{'✅' if snowballs >= 3 else '⬜'} Throw 3 Snowballs (<b>{snowballs}/3</b>)"
+    q3 = f"{'✅' if boss_hits >= 1 else '⬜'} Attack Frost Boss Once (<b>{boss_hits}/1</b>)"
+
+    builder = InlineKeyboardBuilder()
+    if progress.daily_quest_claimed:
+        status = "✅ <b>Daily Quest Reward Claimed!</b> Come back tomorrow."
+    elif all_done:
+        status = "🎉 <b>All Quests Complete!</b> Tap below to claim!"
+        builder.row(InlineKeyboardButton(text="🎁 Claim Quest Reward!", callback_data="winter_quests_claim"))
+    else:
+        status = "⏳ Complete all 3 tasks to unlock your daily bonus!"
+    builder.row(InlineKeyboardButton(text="🔙 Winter Hub", callback_data="winter_hub"))
+
+    text = (
+        "📋 <b>Daily Winter Quests</b>\n\n"
+        + format_blockquote(
+            f"{q1}\n{q2}\n{q3}\n\n"
+            f"🎁 <b>Completion Reward:</b> +50 ❄️  |  +500 🪙  |  +1× 🎁 Box\n"
+            f"{status}"
+        )
+    )
+    await _reply_or_edit(event, text, builder.as_markup())
+
+
+@router.callback_query(F.data == "winter_quests_claim")
+async def cb_winter_quests_claim(callback: CallbackQuery, db: AsyncSession):
+    if not is_winter_event_active(user_id=callback.from_user.id):
+        await callback.answer("Winter Event is not active!", show_alert=True)
+        return
+
+    now = get_ist_now()
+    today_str = now.strftime("%Y-%m-%d")
+    user = await get_or_create_user(db, callback.from_user.id, callback.from_user.username, callback.from_user.first_name)
+    progress = await get_or_create_winter_progress(db, user.user_id)
+    sync_daily_quest_date(progress, today_str)
+
+    if progress.daily_quest_claimed:
+        await callback.answer("Already claimed today!", show_alert=True)
+        return
+
+    snowballs = (progress.snowball_count or 0) if progress.last_snowball_date == today_str else 0
+    if (progress.daily_catches or 0) < 3 or snowballs < 3 or (progress.daily_boss_hits or 0) < 1:
+        await callback.answer("Finish all 3 quests first!", show_alert=True)
+        return
+
+    progress.daily_quest_claimed = True
+    user.coins += 500
+    snow_added = await award_snowflakes(db, user, 50, apply_blizzard=False)
+    progress.winter_boxes = (progress.winter_boxes or 0) + 1
+    await db.commit()
+
+    await callback.answer("Quest reward claimed! +50 ❄️, +500 🪙, +1 🎁 Box!", show_alert=True)
+    await cmd_winter_quests(callback, db)
+
+
+# ----------------------------------------------------
+# 3. SNOWBALL FIGHT (/snowball)
 # ----------------------------------------------------
 @router.callback_query(F.data == "winter_snowball")
 @router.message(Command("snowball"))
@@ -312,7 +436,9 @@ async def cmd_snowball(event, db: AsyncSession):
             "☃️ <b>Snowball Limit Reached!</b>\n\n"
             + format_blockquote(f"You've thrown all <b>{SNOWBALL_DAILY_LIMIT}/{SNOWBALL_DAILY_LIMIT}</b> snowballs today! Come back tomorrow.")
         )
-        await _reply_or_edit(event, msg)
+        builder = InlineKeyboardBuilder()
+        builder.row(InlineKeyboardButton(text="🔙 Winter Hub", callback_data="winter_hub"))
+        await _reply_or_edit(event, msg, builder.as_markup())
         return
 
     target_user = None
@@ -374,7 +500,7 @@ async def cmd_snowball(event, db: AsyncSession):
 
 
 # ----------------------------------------------------
-# 3. COMMUNITY WORLD BOSS (/boss & /attack)
+# 4. MULTI-TIER COMMUNITY WORLD BOSS (/boss & /attack)
 # ----------------------------------------------------
 def _hp_bar(current: int, maximum: int, length: int = 12) -> str:
     ratio = max(0.0, min(1.0, current / maximum)) if maximum else 0.0
@@ -386,7 +512,11 @@ async def _distribute_boss_rewards(db: AsyncSession, boss: WinterBoss):
     if boss.rewards_distributed:
         return
     boss.rewards_distributed = True
-    stmt = select(WinterEventProgress).where(WinterEventProgress.boss_damage > 0).order_by(desc(WinterEventProgress.boss_damage))
+    stmt = (
+        select(WinterEventProgress)
+        .where(WinterEventProgress.boss_damage > 0)
+        .order_by(desc(WinterEventProgress.boss_damage))
+    )
     res = await db.execute(stmt)
     participants = res.scalars().all()
 
@@ -417,10 +547,16 @@ async def cmd_boss(event, db: AsyncSession):
     await db.commit()
 
     bar = _hp_bar(boss.current_hp, boss.max_hp)
-    status = "💀 <b>DEFEATED!</b> Rewards distributed to all raiders!" if boss.defeated else f"❤️ <b>HP:</b> [{bar}] {boss.current_hp:,} / {boss.max_hp:,}"
+    status = (
+        "💀 <b>DEFEATED!</b> Summon the next tier below!"
+        if boss.defeated
+        else f"❤️ <b>HP:</b> [{bar}] {boss.current_hp:,} / {boss.max_hp:,}"
+    )
 
     builder = InlineKeyboardBuilder()
-    if not boss.defeated:
+    if boss.defeated:
+        builder.row(InlineKeyboardButton(text=f"🐉 Summon Lv.{(boss.level or 1) + 1} Boss", callback_data="winter_boss_next"))
+    else:
         builder.row(
             InlineKeyboardButton(text="⚔️ Attack Boss (Free)", callback_data="winter_boss_attack"),
             InlineKeyboardButton(text="❄️ Power Strike (10 ❄️)", callback_data="winter_boss_boost"),
@@ -428,10 +564,10 @@ async def cmd_boss(event, db: AsyncSession):
     builder.row(InlineKeyboardButton(text="🔙 Winter Hub", callback_data="winter_hub"))
 
     text = (
-        f"🐉 <b>World Boss: {escape_html(boss.name)}</b>\n\n"
+        f"🐉 <b>World Boss (Lv.{boss.level or 1}): {escape_html(boss.name)}</b>\n\n"
         + format_blockquote(
             f"{status}\n\n"
-            f"⚔️ <b>Your Total Damage:</b> {progress.boss_damage:,}\n"
+            f"⚔️ <b>Your Total Raid Damage:</b> {progress.boss_damage:,}\n"
             f"💡 <i>Tip: Equip a Winter-rarity favorite character for +50 bonus damage!</i>\n\n"
             "🏆 <b>Victory Rewards:</b>\n"
             "• All Raiders: +500 🪙 &amp; +50 ❄️\n"
@@ -439,6 +575,19 @@ async def cmd_boss(event, db: AsyncSession):
         )
     )
     await _reply_or_edit(event, text, builder.as_markup())
+
+
+@router.callback_query(F.data == "winter_boss_next")
+async def cb_boss_next(callback: CallbackQuery, db: AsyncSession):
+    if not is_winter_event_active(user_id=callback.from_user.id):
+        await callback.answer("Winter Event is not active!", show_alert=True)
+        return
+    boss = await get_or_create_winter_boss(db)
+    if boss.defeated:
+        await spawn_next_winter_boss(db, (boss.level or 1) + 1)
+        await db.commit()
+        await callback.answer("A stronger Frost Boss has appeared!", show_alert=False)
+    await cmd_boss(callback, db)
 
 
 async def _perform_boss_attack(event, db: AsyncSession, spend_snow: bool = False):
@@ -449,17 +598,14 @@ async def _perform_boss_attack(event, db: AsyncSession, spend_snow: bool = False
     user = await get_or_create_user(db, event.from_user.id, event.from_user.username, event.from_user.first_name)
     progress = await get_or_create_winter_progress(db, user.user_id)
     boss = await get_or_create_winter_boss(db)
-
     if boss.defeated:
-        msg = "💀 <b>The Frost King has already been defeated!</b> Check <code>/wintertop</code> for raid standings."
-        await _reply_or_edit(event, msg)
-        return
+        boss = await spawn_next_winter_boss(db, (boss.level or 1) + 1)
 
     now_ts = int(time.time())
     if spend_snow:
         if (user.snowflakes or 0) < 10:
             if isinstance(event, CallbackQuery):
-                await callback_err(event, "You need 10 ❄️ Snowflakes for a Power Strike!")
+                await event.answer("You need 10 ❄️ Snowflakes for a Power Strike!", show_alert=True)
             else:
                 await event.reply("❌ You need 10 ❄️ Snowflakes for a Power Strike!")
             return
@@ -468,7 +614,7 @@ async def _perform_boss_attack(event, db: AsyncSession, spend_snow: bool = False
         elapsed = now_ts - (progress.last_boss_attack_at or 0)
         if elapsed < BOSS_COOLDOWN_SECONDS:
             rem = BOSS_COOLDOWN_SECONDS - elapsed
-            mins = rem // 60
+            mins = max(1, rem // 60)
             if isinstance(event, CallbackQuery):
                 await event.answer(f"Cooldown! Wait {mins}m or use Power Strike (10 ❄️).", show_alert=True)
             else:
@@ -490,6 +636,8 @@ async def _perform_boss_attack(event, db: AsyncSession, spend_snow: bool = False
 
     boss.current_hp = max(0, boss.current_hp - dmg)
     progress.boss_damage = (progress.boss_damage or 0) + dmg
+    sync_daily_quest_date(progress)
+    progress.daily_boss_hits = (progress.daily_boss_hits or 0) + 1
     snow_gain = await award_snowflakes(db, user, random.randint(10, 20))
 
     defeated_now = False
@@ -503,10 +651,10 @@ async def _perform_boss_attack(event, db: AsyncSession, spend_snow: bool = False
 
     bar = _hp_bar(boss.current_hp, boss.max_hp)
     extra = f"\n❄️ <i>Winter Favorite Bonus: +{fav_bonus} DMG</i>" if fav_bonus else ""
-    victory = "\n\n🎉 <b>THE FROST KING HAS FALLEN!</b> Victory rewards have been sent to all raiders!" if defeated_now else ""
+    victory = f"\n\n🎉 <b>{escape_html(boss.name)} HAS FALLEN!</b> Victory rewards sent to all raiders!" if defeated_now else ""
 
     text = (
-        f"⚔️ <b>Boss Strike — {escape_html(boss.name)}</b>\n\n"
+        f"⚔️ <b>Boss Strike — {escape_html(boss.name)} (Lv.{boss.level or 1})</b>\n\n"
         + format_blockquote(
             f"💥 <b>Damage Dealt:</b> {dmg} DMG{extra}\n"
             f"❄️ <b>Earned:</b> +{snow_gain} Snowflakes\n"
@@ -515,14 +663,12 @@ async def _perform_boss_attack(event, db: AsyncSession, spend_snow: bool = False
         )
     )
     builder = InlineKeyboardBuilder()
-    if not boss.defeated:
+    if boss.defeated:
+        builder.row(InlineKeyboardButton(text=f"🐉 Summon Lv.{(boss.level or 1) + 1} Boss", callback_data="winter_boss_next"))
+    else:
         builder.row(InlineKeyboardButton(text="❄️ Power Strike (10 ❄️)", callback_data="winter_boss_boost"))
     builder.row(InlineKeyboardButton(text="🔙 Boss Status", callback_data="winter_boss"))
     await _reply_or_edit(event, text, builder.as_markup())
-
-
-async def callback_err(callback: CallbackQuery, msg: str):
-    await callback.answer(msg, show_alert=True)
 
 
 @router.message(Command("attack"))
@@ -541,16 +687,19 @@ async def cb_boss_boost(callback: CallbackQuery, db: AsyncSession):
 
 
 # ----------------------------------------------------
-# 4. SECRET SANTA GIFT EXCHANGE (/santa)
+# 5. SECRET SANTA GIFT EXCHANGE (/santa)
 # ----------------------------------------------------
 @router.callback_query(F.data == "winter_santa")
 async def cb_santa_info(callback: CallbackQuery, db: AsyncSession):
     text = (
         "🎅 <b>Secret Santa Gift Exchange</b>\n\n"
         + format_blockquote(
-            f"Spread holiday cheer! Reply to any player in a group chat with <code>/santa</code> to send a wrapped gift.\n\n"
+            f"Spread holiday cheer! Use any of these:\n"
+            f"• Reply to a player with <code>/santa</code>\n"
+            f"• <code>/santa @username</code> or <code>/santa user_id</code>\n"
+            f"• <code>/santa random</code> (gift a random player!)\n\n"
             f"💰 <b>Cost:</b> {SANTA_GOLD_COST} {config.CURRENCY_EMOJI} {config.CURRENCY_NAME} (max {SANTA_DAILY_LIMIT}/day)\n"
-            f"🎁 <b>Recipient Gets:</b> 250–600 Gold, 20–40 ❄️, or a Rare+ Character!\n"
+            f"🎁 <b>Recipient Gets:</b> 300–600 Gold, 25–45 ❄️, or a Rare+ Character!\n"
             f"✨ <b>Sender Bonus:</b> +15 ❄️ Snowflakes"
         )
     )
@@ -559,29 +708,54 @@ async def cb_santa_info(callback: CallbackQuery, db: AsyncSession):
     await _reply_or_edit(callback, text, builder.as_markup())
 
 
+async def _resolve_santa_recipient(message: Message, db: AsyncSession, sender_id: int) -> Optional[User]:
+    if message.reply_to_message and message.reply_to_message.from_user:
+        rep = message.reply_to_message.from_user
+        if rep.is_bot or rep.id == sender_id:
+            return None
+        return await get_or_create_user(db, rep.id, rep.username, rep.first_name)
+
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) < 2:
+        return None
+    arg = parts[1].strip()
+
+    if arg.lower() == "random":
+        res = await db.execute(select(User).where(User.user_id != sender_id).order_by(func.random()).limit(1))
+        return res.scalar_one_or_none()
+    if arg.isdigit():
+        uid = int(arg)
+        if uid == sender_id:
+            return None
+        res = await db.execute(select(User).where(User.user_id == uid))
+        return res.scalar_one_or_none()
+
+    uname = arg.lstrip("@")
+    res = await db.execute(select(User).where(User.username.ilike(uname), User.user_id != sender_id))
+    return res.scalar_one_or_none()
+
+
 @router.message(Command("santa"))
 async def cmd_santa(message: Message, db: AsyncSession):
     if not is_winter_event_active(user_id=message.from_user.id):
         await message.reply(_event_inactive_text(), parse_mode="HTML")
         return
 
-    if not message.reply_to_message or not message.reply_to_message.from_user:
+    sender = await get_or_create_user(db, message.from_user.id, message.from_user.username, message.from_user.first_name)
+    recipient = await _resolve_santa_recipient(message, db, sender.user_id)
+    if not recipient:
         await message.reply(
             "🎅 <b>Secret Santa</b>\n\n"
-            + format_blockquote(f"Reply to another player's message with <code>/santa</code> to send them a wrapped gift for <b>{SANTA_GOLD_COST} {config.CURRENCY_EMOJI}</b>!"),
+            + format_blockquote(
+                f"Reply to a player with <code>/santa</code>, use <code>/santa @username</code>, or <code>/santa random</code>!\n"
+                f"Cost: <b>{SANTA_GOLD_COST} {config.CURRENCY_EMOJI}</b>"
+            ),
             parse_mode="HTML",
         )
         return
 
-    target_tg = message.reply_to_message.from_user
-    if target_tg.is_bot or target_tg.id == message.from_user.id:
-        await message.reply("❌ You can't send a Secret Santa gift to yourself or a bot!")
-        return
-
     now = get_ist_now()
     today_str = now.strftime("%Y-%m-%d")
-    sender = await get_or_create_user(db, message.from_user.id, message.from_user.username, message.from_user.first_name)
-    recipient = await get_or_create_user(db, target_tg.id, target_tg.username, target_tg.first_name)
     progress = await get_or_create_winter_progress(db, sender.user_id)
 
     if progress.last_santa_date != today_str:
@@ -633,7 +807,7 @@ async def cmd_santa(message: Message, db: AsyncSession):
 
 
 # ----------------------------------------------------
-# 5. WINTER MYSTERY BOXES & WINTER SHOP (/winterbox, /wintershop)
+# 6. WINTER MYSTERY BOXES & WINTER SHOP (/winterbox, /wintershop)
 # ----------------------------------------------------
 async def _open_mystery_box(event, db: AsyncSession, frost_box: bool = False, from_inventory: bool = True):
     user = await get_or_create_user(db, event.from_user.id, event.from_user.username, event.from_user.first_name)
@@ -641,7 +815,7 @@ async def _open_mystery_box(event, db: AsyncSession, frost_box: bool = False, fr
 
     if from_inventory:
         if (progress.winter_boxes or 0) <= 0:
-            msg = "🎁 You don't have any Winter Mystery Boxes! Get them from <code>/advent</code> or <code>/wintershop</code>."
+            msg = "🎁 You don't have any Winter Mystery Boxes! Get them from <code>/advent</code>, <code>/winterquests</code>, or <code>/wintershop</code>."
             await _reply_or_edit(event, msg)
             return
         progress.winter_boxes -= 1
@@ -668,8 +842,11 @@ async def _open_mystery_box(event, db: AsyncSession, frost_box: bool = False, fr
     builder = InlineKeyboardBuilder()
     if (progress.winter_boxes or 0) > 0:
         builder.row(InlineKeyboardButton(text=f"🎁 Open Another ({progress.winter_boxes})", callback_data="winter_open_box"))
-    builder.row(InlineKeyboardButton(text="🛍️ Winter Shop", callback_data="winter_shop"))
-    await _reply_or_edit(event, text, builder.as_markup())
+    builder.row(
+        InlineKeyboardButton(text="🛍️ Winter Shop", callback_data="winter_shop"),
+        InlineKeyboardButton(text="🔙 Winter Hub", callback_data="winter_hub"),
+    )
+    await _send_character_pull(event, char, text, builder.as_markup())
 
 
 @router.callback_query(F.data == "winter_open_box")
@@ -739,7 +916,7 @@ async def cb_winter_buy(callback: CallbackQuery, db: AsyncSession):
 
 
 # ----------------------------------------------------
-# 6. WINTER LEADERBOARDS (/wintertop)
+# 7. WINTER LEADERBOARDS (/wintertop)
 # ----------------------------------------------------
 @router.callback_query(F.data.startswith("winter_top_"))
 @router.message(Command("wintertop"))
@@ -755,24 +932,32 @@ async def cmd_wintertop(event, db: AsyncSession):
         rows = [(escape_html(u.first_name or u.username or str(u.user_id)), f"{u.winter_catches:,} catches") for u in res.scalars().all()]
     elif tab == "boss":
         title = "🐉 Top Frost Boss Raiders"
-        stmt = select(WinterEventProgress).where(WinterEventProgress.boss_damage > 0).order_by(desc(WinterEventProgress.boss_damage)).limit(10)
+        stmt = (
+            select(WinterEventProgress, User)
+            .join(User, User.user_id == WinterEventProgress.user_id)
+            .where(WinterEventProgress.boss_damage > 0)
+            .order_by(desc(WinterEventProgress.boss_damage))
+            .limit(10)
+        )
         res = await db.execute(stmt)
-        rows = []
-        for p in res.scalars().all():
-            u_res = await db.execute(select(User).where(User.user_id == p.user_id))
-            u = u_res.scalar_one_or_none()
-            name = escape_html((u.first_name or u.username) if u else str(p.user_id))
-            rows.append((name, f"{p.boss_damage:,} DMG"))
+        rows = [
+            (escape_html(u.first_name or u.username or str(u.user_id)), f"{p.boss_damage:,} DMG")
+            for p, u in res.all()
+        ]
     else:
         title = "❄️ Top Snowflake Collectors"
-        stmt = select(WinterEventProgress).where(WinterEventProgress.snowflakes_earned > 0).order_by(desc(WinterEventProgress.snowflakes_earned)).limit(10)
+        stmt = (
+            select(WinterEventProgress, User)
+            .join(User, User.user_id == WinterEventProgress.user_id)
+            .where(WinterEventProgress.snowflakes_earned > 0)
+            .order_by(desc(WinterEventProgress.snowflakes_earned))
+            .limit(10)
+        )
         res = await db.execute(stmt)
-        rows = []
-        for p in res.scalars().all():
-            u_res = await db.execute(select(User).where(User.user_id == p.user_id))
-            u = u_res.scalar_one_or_none()
-            name = escape_html((u.first_name or u.username) if u else str(p.user_id))
-            rows.append((name, f"{p.snowflakes_earned:,} ❄️"))
+        rows = [
+            (escape_html(u.first_name or u.username or str(u.user_id)), f"{p.snowflakes_earned:,} ❄️")
+            for p, u in res.all()
+        ]
 
     medals = ["🥇", "🥈", "🥉"]
     if rows:
@@ -796,7 +981,7 @@ async def cmd_wintertop(event, db: AsyncSession):
 
 
 # ----------------------------------------------------
-# 7. ADMIN EVENT ON/OFF TOGGLE (/toggleevent)
+# 8. ADMIN EVENT ON/OFF TOGGLE (/toggleevent)
 # ----------------------------------------------------
 async def _is_bot_admin(db: AsyncSession, user_id: int) -> bool:
     if user_id in getattr(config, "ADMIN_IDS", []):
@@ -832,7 +1017,7 @@ async def cmd_toggleevent(event, db: AsyncSession):
     active_now = is_winter_event_active(user_id=event.from_user.id)
     state_label = "🟢 <b>ON (Enabled)</b>" if new_state else "🔴 <b>OFF (Disabled)</b>"
     date_note = (
-        "Live right now (Dec 1 – Dec 25)!"
+        "Live right now!"
         if active_now
         else ("Armed and will run automatically Dec 1 – Dec 25." if new_state else "All Winter Event commands &amp; drops are paused.")
     )

@@ -124,13 +124,41 @@ async def roll_winter_box_character(db: AsyncSession, frost_box: bool = False) -
     return res.scalar_one_or_none()
 
 
+def sync_daily_quest_date(progress: WinterEventProgress, today_str: Optional[str] = None) -> None:
+    """Reset daily Winter Quest counters if the IST date has changed."""
+    today_str = today_str or get_ist_now().strftime("%Y-%m-%d")
+    if progress.daily_quest_date != today_str:
+        progress.daily_quest_date = today_str
+        progress.daily_catches = 0
+        progress.daily_boss_hits = 0
+        progress.daily_quest_claimed = False
+
+
+def _boss_spec_for_level(level: int) -> tuple[str, int]:
+    tiers = {
+        1: ("Frost Goblin King", 15000),
+        2: ("Ice Dragon Boreas", 30000),
+        3: ("The Frost King", 50000),
+    }
+    if level in tiers:
+        return tiers[level]
+    return (f"Awakened Frost Emperor Lv.{level}", 50000 + (level - 3) * 25000)
+
+
+async def spawn_next_winter_boss(db: AsyncSession, level: int) -> WinterBoss:
+    """Create a new WinterBoss at the given tier level."""
+    name, max_hp = _boss_spec_for_level(level)
+    boss = WinterBoss(level=level, name=name, max_hp=max_hp, current_hp=max_hp)
+    db.add(boss)
+    await db.flush()
+    return boss
+
+
 async def get_or_create_winter_boss(db: AsyncSession) -> WinterBoss:
-    """Fetch the current WinterBoss or spawn The Frost King."""
+    """Fetch the current active WinterBoss or spawn the next tier."""
     stmt = select(WinterBoss).order_by(WinterBoss.id.desc()).limit(1)
     res = await db.execute(stmt)
     boss = res.scalar_one_or_none()
     if not boss:
-        boss = WinterBoss(name="The Frost King", max_hp=50000, current_hp=50000)
-        db.add(boss)
-        await db.flush()
+        return await spawn_next_winter_boss(db, 1)
     return boss

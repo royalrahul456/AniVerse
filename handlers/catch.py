@@ -528,13 +528,16 @@ async def cmd_catch(message: Message, db: AsyncSession, bot):
         user.total_catches += 1
 
         snow_line = ""
-        from utils.winter import award_snowflakes, is_winter_event_active
+        from utils.winter import award_snowflakes, get_or_create_winter_progress, is_winter_event_active, sync_daily_quest_date
         if is_winter_event_active(user_id=user_id):
             user.winter_catches = (user.winter_catches or 0) + 1
             base_snow = random.randint(config.SNOWFLAKE_CATCH_MIN, config.SNOWFLAKE_CATCH_MAX)
             if character.rarity.lower() == config.WINTER_RARITY_NAME.lower():
                 base_snow += config.SNOWFLAKE_WINTER_RARITY_BONUS
             snow_won = await award_snowflakes(db, user, base_snow)
+            w_prog = await get_or_create_winter_progress(db, user_id)
+            sync_daily_quest_date(w_prog)
+            w_prog.daily_catches = (w_prog.daily_catches or 0) + 1
             snow_line = f"\n❄️ <b>+{snow_won} Snowflakes</b> earned!"
 
         user_char = UserCharacter(user_id=user_id, character_id=character.id, nickname=character.name)
