@@ -16,7 +16,8 @@ from aiogram.methods import (
     SendDocument,
     EditMessageCaption,
     EditMessageMedia,
-    AnswerCallbackQuery
+    AnswerCallbackQuery,
+    AnswerInlineQuery
 )
 from aiogram.exceptions import TelegramBadRequest
 import config
@@ -166,6 +167,38 @@ EMOJI_MAPPING = {
     "⚖️": "5379976829262118888",
     "⚖": "5379976829262118888",
     "🛂": "5307841307337564967",
+
+    # 11. Interactive Menus, Celebrations & Miscellaneous
+    "🎉": "5368324170671202286",
+    "🎒": "5258024802010026053",
+    "🆔": "5298623379807414367",
+    "🚀": "5341463333532882949",
+    "🌟": "5226928895189598791",
+    "🍃": "5375525443552162306",
+    "🫧": "5467699418864040455",
+    "🎦": "5350327536146463341",
+    "📛": "5298623379807414367",
+    "🌌": "5467699418864040455",
+    "🔮": "5298799799884067733",
+    "🕒": "5373236586760651455",
+    "❄️": "5325547803936572038",
+    "❄": "5325547803936572038",
+    "🎄": "5375525443552162306",
+    "🎅": "5217822164362739968",
+    "☃️": "5325547803936572038",
+    "☃": "5325547803936572038",
+    "ℹ️": "5436113877181941026",
+    "ℹ": "5436113877181941026",
+    "⭕": "5467617737176007012",
+    "🔙": "5298509030598128013",
+    "🎴": "6185718195844812269",
+    "⚪": "5416081784641168838",
+    "🔔": "4967957395331351254",
+    "❤️": "5366579872783158101",
+    "❤": "5366579872783158101",
+    "💖": "5366579872783158101",
+    "💕": "5366579872783158101",
+    "🤍": "5366579872783158101",
 }
 
 ALL_EMOJIS_SET = set(EMOJI_MAPPING.keys())
@@ -258,6 +291,71 @@ def replace_emojis(text: str) -> str:
         return em
 
     return _TOKEN_REGEX.sub(_replace_match, text)
+
+def replace_emojis_fit(text: str, max_len: int = 4096) -> str:
+    """Replaces standard Unicode emojis with <tg-emoji> tags while strictly guaranteeing
+    the final string does not exceed max_len (e.g. 1024 for Telegram captions).
+    If full replacement fits, replaces all emojis.
+    If full replacement exceeds max_len, greedily replaces as many as fit without exceeding max_len.
+    If original text is already >= max_len, safely truncates cleanly so it never exceeds max_len."""
+    if not isinstance(text, str) or not text:
+        return text
+
+    full_replaced = replace_emojis(text)
+    if len(full_replaced) <= max_len:
+        return full_replaced
+
+    # If incoming text itself exceeds max_len, strip custom tags to reduce size
+    clean_base = strip_tg_emojis(text)
+    if len(clean_base) > max_len:
+        cut_idx = clean_base.rfind("\n", 0, max_len - 4)
+        if cut_idx > 0:
+            clean_base = clean_base[:cut_idx] + "\n..."
+        else:
+            clean_base = clean_base[:max_len - 4] + "..."
+        for tag in ["b", "i", "code", "blockquote", "s", "u"]:
+            open_count = clean_base.count(f"<{tag}>") + clean_base.count(f"<{tag} ")
+            close_count = clean_base.count(f"</{tag}>")
+            if open_count > close_count:
+                clean_base += f"</{tag}>" * (open_count - close_count)
+        text = clean_base
+
+    tokens = []
+    last_end = 0
+    for match in _TOKEN_REGEX.finditer(text):
+        start, end = match.span()
+        if start > last_end:
+            tokens.append((text[last_end:start], False, None))
+
+        tag_or_code = match.group(1)
+        if tag_or_code is not None:
+            tokens.append((tag_or_code, False, None))
+        else:
+            em = match.group(2)
+            eid = EMOJI_MAPPING.get(em) or EMOJI_MAPPING.get(em.replace('️', ''))
+            tokens.append((em, True if eid else False, eid))
+        last_end = end
+
+    if last_end < len(text):
+        tokens.append((text[last_end:], False, None))
+
+    result_parts = []
+    available_expansion = max_len - len(text)
+
+    for val, is_target, eid in tokens:
+        if is_target and eid and available_expansion >= 0:
+            tag = f'<tg-emoji emoji-id="{eid}">{val}</tg-emoji>'
+            extra = len(tag) - len(val)
+            if extra <= available_expansion:
+                result_parts.append(tag)
+                available_expansion -= extra
+                continue
+        result_parts.append(val)
+
+    res = "".join(result_parts)
+    if len(res) > max_len:
+        return clean_base[:max_len]
+    return res
 
 def strip_tg_emojis(text: str) -> str:
     """Strips <tg-emoji ...> tags and retains internal emoji/content."""
@@ -393,10 +491,8 @@ def process_text_or_caption(text: str, parse_mode, bot_instance, max_len: int = 
     is_markdown = False
 
     if HTML_TAG_PATTERN.search(text):
-        processed = replace_emojis(text)
-        if len(processed) <= max_len:
-            return processed, "HTML"
-        return text, "HTML"
+        processed = replace_emojis_fit(text, max_len=max_len)
+        return processed, "HTML"
 
     if current_mode is None:
         bot_default_mode = getattr(bot_instance, "default", None) and bot_instance.default.parse_mode
@@ -411,10 +507,8 @@ def process_text_or_caption(text: str, parse_mode, bot_instance, max_len: int = 
         text = markdown_to_html(text)
         current_mode = "HTML"
 
-    processed = replace_emojis(text)
-    if len(processed) <= max_len:
-        return processed, "HTML"
-    return text, current_mode
+    processed = replace_emojis_fit(text, max_len=max_len)
+    return processed, "HTML"
 
 def patch_bot_emojis(bot: Bot):
     """Intercepts outgoing messages to inject custom emojis and provides automatic error recovery fallback."""
@@ -446,6 +540,19 @@ def patch_bot_emojis(bot: Bot):
                     m_mode = getattr(method.media, "parse_mode", None) or parse_mode
                     method.media.caption, new_mode = process_text_or_caption(method.media.caption, m_mode, bot_instance, max_len=1024)
                     method.media.parse_mode = new_mode
+            elif isinstance(method, AnswerInlineQuery):
+                if method.results:
+                    for res in method.results:
+                        if hasattr(res, "caption") and isinstance(res.caption, str) and res.caption:
+                            c_mode = getattr(res, "parse_mode", None) or "HTML"
+                            res.caption, new_mode = process_text_or_caption(res.caption, c_mode, bot_instance, max_len=1024)
+                            res.parse_mode = new_mode
+                        if hasattr(res, "input_message_content"):
+                            imc = res.input_message_content
+                            if hasattr(imc, "message_text") and isinstance(imc.message_text, str) and imc.message_text:
+                                m_mode = getattr(imc, "parse_mode", None) or "HTML"
+                                imc.message_text, new_mode = process_text_or_caption(imc.message_text, m_mode, bot_instance, max_len=4096)
+                                imc.parse_mode = new_mode
 
         try:
             return await original_make_request(bot_instance, method, timeout=timeout)

@@ -1,4 +1,4 @@
-from utils.emojis import get_emoji
+from utils.emojis import get_emoji, get_plain_emoji
 import logging
 import datetime
 from aiogram import Router, F
@@ -1225,7 +1225,7 @@ async def process_rarity_callback(callback: CallbackQuery, state: FSMContext, db
     try:
         current_state = await state.get_state()
         if current_state != AddCharStates.waiting_for_rarity.state:
-            await callback.answer(f"{get_emoji('warning')} This menu is no longer active.", show_alert=True)
+            await callback.answer(f"{get_plain_emoji('warning')} This menu is no longer active.", show_alert=True)
             return
 
         rarity_val = callback.data.replace("sel_rarity_", "").title()
@@ -1236,7 +1236,7 @@ async def process_rarity_callback(callback: CallbackQuery, state: FSMContext, db
         if state_data.get("media_file_id"):
             await save_character_to_db(callback.message, state_data, db, bot=callback.bot, from_user=callback.from_user)
             await state.clear()
-            await callback.answer(f"{get_emoji('success')} Character registered successfully!")
+            await callback.answer(f"{get_plain_emoji('success')} Character registered successfully!")
             try:
                 await callback.message.delete()
             except Exception:
@@ -1259,7 +1259,7 @@ async def process_rarity_callback(callback: CallbackQuery, state: FSMContext, db
         await callback.answer()
     except Exception as e:
         logger.error(f"Error in process_rarity_callback: {e}", exc_info=True)
-        await callback.answer(f"{get_emoji('error')} Error: {str(e)}", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} Error: {str(e)}", show_alert=True)
 
 @router.message(AddCharStates.waiting_for_rarity)
 async def process_rarity_text(message: Message, state: FSMContext, db: AsyncSession, bot):
@@ -1708,7 +1708,7 @@ async def cmd_ownerhelp(message: Message, db: AsyncSession):
 @router.callback_query(F.data == "admin_tools")
 async def cb_admin_tools(callback: CallbackQuery, db: AsyncSession):
     if not await is_admin_id(callback.from_user.id, db):
-        await callback.answer(f"{get_emoji('no_entry')} Access denied!", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('no_entry')} Access denied!", show_alert=True)
         return
 
     is_owner_user = callback.from_user.id in config.ADMIN_IDS
@@ -1770,7 +1770,7 @@ async def cb_admin_tools(callback: CallbackQuery, db: AsyncSession):
 @router.callback_query(F.data == "admin_transfersnatches")
 async def cb_admin_transfersnatches(callback: CallbackQuery, db: AsyncSession):
     if not await is_admin_id(callback.from_user.id, db):
-        await callback.answer(f"{get_emoji('no_entry')} Access denied!", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('no_entry')} Access denied!", show_alert=True)
         return
 
     card = (
@@ -1903,7 +1903,7 @@ async def cb_spawn_edit_sel(callback: CallbackQuery, db: AsyncSession, state: FS
     rarity_item = res.scalar_one_or_none()
 
     if not rarity_item:
-        await callback.answer(f"{get_emoji('error')} Rarity not found.", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} Rarity not found.", show_alert=True)
         return
 
     await state.set_state(EditSpawnChanceStates.waiting_for_weight)
@@ -2062,7 +2062,7 @@ async def cb_claim_edit_sel(callback: CallbackQuery, db: AsyncSession, state: FS
     rarity_item = res.scalar_one_or_none()
 
     if not rarity_item:
-        await callback.answer(f"{get_emoji('error')} Rarity not found.", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} Rarity not found.", show_alert=True)
         return
 
     await state.set_state(EditClaimChanceStates.waiting_for_claim_weight)
@@ -2307,7 +2307,7 @@ async def cb_edit_all_name(callback: CallbackQuery, state: FSMContext, db: Async
     res = await db.execute(stmt)
     character = res.scalar_one_or_none()
     if not character:
-        await callback.answer(f"{get_emoji('error')} Character not found.", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} Character not found.", show_alert=True)
         return
 
     count_stmt = select(func.count(Character.id)).where(func.lower(Character.name) == func.lower(character.name))
@@ -2525,7 +2525,7 @@ async def cb_batch_rename_choice(callback: CallbackQuery, state: FSMContext, db:
     char_id = data.get("pending_char_id")
 
     if not old_name or not new_name or not char_id:
-        await callback.answer(f"{get_emoji('warning')} This rename session has expired.", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('warning')} This rename session has expired.", show_alert=True)
         await state.clear()
         try:
             await callback.message.delete()
@@ -2625,7 +2625,7 @@ async def process_edit_anime(message: Message, state: FSMContext, db: AsyncSessi
 async def process_edit_rarity_cb(callback: CallbackQuery, state: FSMContext, db: AsyncSession):
     current_state = await state.get_state()
     if current_state != EditCharStates.waiting_for_new_rarity.state:
-        await callback.answer(f"{get_emoji('warning')} This edit menu is no longer active.", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('warning')} This edit menu is no longer active.", show_alert=True)
         return
 
     new_rarity = callback.data.replace("sel_new_rarity_", f"").title()
@@ -3650,6 +3650,8 @@ async def cmd_setemojiid(message: Message, db: AsyncSession):
         ALL_EMOJIS_SET.add(fallback.replace('️', ''))
         PREMIUM_EMOJI_IDS[key] = emoji_id
         PREMIUM_EMOJI_IDS[fallback] = emoji_id
+        from utils.emoji_patch import rebuild_emoji_regex
+        rebuild_emoji_regex()
 
         action = "Updated" if old_tag else "Added"
         await message.reply(

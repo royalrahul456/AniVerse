@@ -1,4 +1,4 @@
-from utils.emojis import get_emoji
+from utils.emojis import get_emoji, get_plain_emoji
 import random
 import asyncio
 import time
@@ -346,25 +346,25 @@ async def cb_xo_ai_difficulty(callback: CallbackQuery, db: AsyncSession):
 async def cb_xo_accept(callback: CallbackQuery, db: AsyncSession):
     game_id = callback.data.replace("xo_accept_", f"")
     if game_id not in active_xo_games:
-        await callback.answer(f"{get_emoji('error')} Challenge expired or finished!", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} Challenge expired or finished!", show_alert=True)
         return
 
     game = active_xo_games[game_id]
     user_id = callback.from_user.id
 
     if game["p2_id"] is not None and user_id != game["p2_id"]:
-        await callback.answer(f"{get_emoji('error')} You are not the challenged player!", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} You are not the challenged player!", show_alert=True)
         return
 
     if game["p2_id"] is None:
         if user_id == game["p1_id"]:
-            await callback.answer(f"{get_emoji('error')} You cannot accept your own challenge!", show_alert=True)
+            await callback.answer(f"{get_plain_emoji('error')} You cannot accept your own challenge!", show_alert=True)
             return
         game["p2_id"] = user_id
         game["p2_name"] = escape_html(callback.from_user.first_name)
 
     if game["status"] != "pending":
-        await callback.answer(f"{get_emoji('error')} This game already started!", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} This game already started!", show_alert=True)
         return
 
     wager = game["wager"]
@@ -372,13 +372,13 @@ async def cb_xo_accept(callback: CallbackQuery, db: AsyncSession):
     p2 = await get_or_create_user(db, game["p2_id"], callback.from_user.username, callback.from_user.first_name)
 
     if p1.coins < wager:
-        await callback.answer(f"{get_emoji('error')} Challenger no longer has enough coins!", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} Challenger no longer has enough coins!", show_alert=True)
         del active_xo_games[game_id]
         await callback.message.delete()
         return
 
     if p2.coins < wager:
-        await callback.answer(f"{get_emoji('error')} You do not have enough coins! Need: {wager:,} coins.", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} You do not have enough coins! Need: {wager:,} coins.", show_alert=True)
         return
 
     p1.coins -= wager
@@ -413,7 +413,7 @@ async def cb_xo_accept(callback: CallbackQuery, db: AsyncSession):
 async def cb_xo_decline(callback: CallbackQuery):
     game_id = callback.data.replace("xo_decline_", f"")
     if game_id not in active_xo_games:
-        await callback.answer(f"{get_emoji('error')} Challenge expired!", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} Challenge expired!", show_alert=True)
         return
 
     game = active_xo_games[game_id]
@@ -421,11 +421,11 @@ async def cb_xo_decline(callback: CallbackQuery):
 
     if game["p2_id"] is None:
         if user_id != game["p1_id"]:
-            await callback.answer(f"{get_emoji('error')} Only the challenger can cancel this challenge!", show_alert=True)
+            await callback.answer(f"{get_plain_emoji('error')} Only the challenger can cancel this challenge!", show_alert=True)
             return
     else:
         if user_id != game["p1_id"] and user_id != game["p2_id"]:
-            await callback.answer(f"{get_emoji('error')} You are not part of this duel!", show_alert=True)
+            await callback.answer(f"{get_plain_emoji('error')} You are not part of this duel!", show_alert=True)
             return
 
     del active_xo_games[game_id]
@@ -439,7 +439,7 @@ async def cb_xo_move(callback: CallbackQuery, db: AsyncSession):
     game_id = "_".join(parts[2:-1])
 
     if game_id not in active_xo_games:
-        await callback.answer(f"{get_emoji('error')} Game has expired or finished!", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} Game has expired or finished!", show_alert=True)
         return
 
     game = active_xo_games[game_id]
@@ -448,7 +448,7 @@ async def cb_xo_move(callback: CallbackQuery, db: AsyncSession):
 
     if game["mode"] == "ai":
         if user_id != game["p1_id"]:
-            await callback.answer(f"{get_emoji('error')} This is not your AI game!", show_alert=True)
+            await callback.answer(f"{get_plain_emoji('error')} This is not your AI game!", show_alert=True)
             return
 
         board[cell_idx] = "X"
@@ -516,7 +516,7 @@ async def cb_xo_move(callback: CallbackQuery, db: AsyncSession):
     elif game["mode"] == "pvp":
         current_turn_id = game["p1_id"] if game["turn"] == "X" else game["p2_id"]
         if user_id != current_turn_id:
-            await callback.answer(f"{get_emoji('error')} It is not your turn!", show_alert=True)
+            await callback.answer(f"{get_plain_emoji('error')} It is not your turn!", show_alert=True)
             return
 
         board[cell_idx] = game["turn"]

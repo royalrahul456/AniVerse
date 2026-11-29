@@ -1,4 +1,4 @@
-from utils.emojis import get_emoji
+from utils.emojis import get_emoji, get_plain_emoji
 import random
 import time
 import datetime
@@ -396,12 +396,12 @@ async def cb_nameguess_hint(callback: CallbackQuery, db: AsyncSession):
         chat_id = int(callback.data.split(":")[1])
 
         if chat_id not in active_games:
-            await callback.answer(f"{get_emoji('error')} There is no active game running here.", show_alert=True)
+            await callback.answer(f"{get_plain_emoji('error')} There is no active game running here.", show_alert=True)
             return
 
         game = active_games[chat_id]
         if game.get("hint_requested"):
-            await callback.answer(f"{get_emoji('warning')} Hint has already been requested once for this game!", show_alert=True)
+            await callback.answer(f"{get_plain_emoji('warning')} Hint has already been requested once for this game!", show_alert=True)
             return
 
         game["hint_requested"] = True
@@ -426,11 +426,11 @@ async def cb_nameguess_stop(callback: CallbackQuery, db: AsyncSession):
         chat_id = int(callback.data.split(":")[1])
 
         if chat_id not in active_games:
-            await callback.answer(f"{get_emoji('error')} There is no active game running here.", show_alert=True)
+            await callback.answer(f"{get_plain_emoji('error')} There is no active game running here.", show_alert=True)
             return
 
         if not await is_bot_admin(callback, db):
-            await callback.answer(f"{get_emoji('error')} Only authorized bot admins can stop the game.", show_alert=True)
+            await callback.answer(f"{get_plain_emoji('error')} Only authorized bot admins can stop the game.", show_alert=True)
             return
 
         game = active_games.pop(chat_id)

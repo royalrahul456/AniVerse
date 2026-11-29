@@ -1,4 +1,4 @@
-from utils.emojis import get_emoji
+from utils.emojis import get_emoji, get_plain_emoji
 from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery, InputMediaPhoto, InputMediaVideo, InputMediaAnimation
@@ -140,12 +140,12 @@ async def cb_buy_theme(callback: CallbackQuery, db: AsyncSession):
     unlocked = [t.strip().lower() for t in (user.unlocked_themes or "default").split(",") if t.strip()]
 
     if theme_key in unlocked:
-        await callback.answer(f"{get_emoji('error')} You have already unlocked this theme!", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} You have already unlocked this theme!", show_alert=True)
         return
 
     if user.coins < theme_info["price"]:
         from utils.formatters import format_currency
-        await callback.answer(f"{get_emoji('error')} You need {format_currency(theme_info['price'])}! Balance: {format_currency(user.coins)}", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} You need {format_currency(theme_info['price'])}! Balance: {format_currency(user.coins)}", show_alert=True)
         return
     user.coins -= theme_info["price"]
     unlocked.append(theme_key)
@@ -153,7 +153,7 @@ async def cb_buy_theme(callback: CallbackQuery, db: AsyncSession):
     user.selected_theme = theme_key
     await db.commit()
 
-    await callback.answer(f"{get_emoji('party')} Unlocked & Applied {theme_info['name']} successfully!", show_alert=True)
+    await callback.answer(f"{get_plain_emoji('party')} Unlocked & Applied {theme_info['name']} successfully!", show_alert=True)
     await cmd_shop(callback, db)
 
 @router.callback_query(F.data == "close_menu")

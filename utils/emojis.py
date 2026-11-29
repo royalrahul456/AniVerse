@@ -68,6 +68,19 @@ DEFAULT_EMOJIS = {
     "group": "👥",
     "mail": "💌",
     "broadcast": "📢",
+    "bag": "🎒",
+    "rocket": "🚀",
+    "leaf": "🍃",
+    "bubbles": "🫧",
+    "movie": "🎦",
+    "name_badge": "📛",
+    "galaxy": "🌌",
+    "crystal": "🔮",
+    "clock": "🕒",
+    "snowflake": "❄",
+    "card_game": "🎴",
+    "bell": "🔔",
+    "heart": "🖤",
     "stop": "🛑",
     "slot": "🎰",
     "puzzle": "🧩",
@@ -627,6 +640,52 @@ PREMIUM_EMOJI_IDS = {
     "⚠️": "5447644880824181073",
     "⚠": "5447644880824181073",
     "warning": "5447644880824181073",
+
+    # 101. Additional Bot Core Mappings
+    "party": "5368324170671202286",
+    "🎉": "5368324170671202286",
+    "bag": "5258024802010026053",
+    "🎒": "5258024802010026053",
+    "id": "5298623379807414367",
+    "🆔": "5298623379807414367",
+    "rocket": "5341463333532882949",
+    "🚀": "5341463333532882949",
+    "star2": "5226928895189598791",
+    "🌟": "5226928895189598791",
+    "leaf": "5375525443552162306",
+    "🍃": "5375525443552162306",
+    "bubbles": "5467699418864040455",
+    "🫧": "5467699418864040455",
+    "video_frame": "5350327536146463341",
+    "🎦": "5350327536146463341",
+    "name_badge": "5298623379807414367",
+    "📛": "5298623379807414367",
+    "galaxy": "5467699418864040455",
+    "🌌": "5467699418864040455",
+    "crystal": "5298799799884067733",
+    "🔮": "5298799799884067733",
+    "clock": "5373236586760651455",
+    "🕒": "5373236586760651455",
+    "snowflake": "5325547803936572038",
+    "❄": "5325547803936572038",
+    "❄️": "5325547803936572038",
+    "circle": "5467617737176007012",
+    "⭕": "5467617737176007012",
+    "info": "5436113877181941026",
+    "ℹ️": "5436113877181941026",
+    "ℹ": "5436113877181941026",
+    "card_game": "6185718195844812269",
+    "🎴": "6185718195844812269",
+    "common": "5416081784641168838",
+    "⚪": "5416081784641168838",
+    "bell": "4967957395331351254",
+    "🔔": "4967957395331351254",
+    "heart": "5366579872783158101",
+    "❤️": "5366579872783158101",
+    "❤": "5366579872783158101",
+    "💖": "5366579872783158101",
+    "💕": "5366579872783158101",
+    "🤍": "5366579872783158101",
 }
 
 async def load_emojis(db):
@@ -669,9 +728,22 @@ async def load_emojis(db):
                         EMOJI_MAPPING[clean_ch] = cid
                         ALL_EMOJIS_SET.add(char_fallback)
                         ALL_EMOJIS_SET.add(clean_ch)
+
+        # Cross-populate EMOJI_CACHE and EMOJI_MAPPING with all static mappings for missing items
+        for key, emoji_id in PREMIUM_EMOJI_IDS.items():
+            if key not in EMOJI_CACHE:
+                fallback = DEFAULT_EMOJIS.get(key, key)
+                EMOJI_CACHE[key] = f'<tg-emoji emoji-id="{emoji_id}">{fallback}</tg-emoji>'
+            if key in DEFAULT_EMOJIS:
+                char_fallback = DEFAULT_EMOJIS[key]
+                clean_ch = char_fallback.replace('️', '')
+                EMOJI_MAPPING.setdefault(char_fallback, str(emoji_id))
+                EMOJI_MAPPING.setdefault(clean_ch, str(emoji_id))
+                ALL_EMOJIS_SET.add(char_fallback)
+                ALL_EMOJIS_SET.add(clean_ch)
                         
-            # Rebuild outgoing regex so newly mapped emojis are replaced everywhere
-            rebuild_emoji_regex()
+        # Rebuild outgoing regex so newly mapped emojis are replaced everywhere
+        rebuild_emoji_regex()
     except Exception as e:
         pass
 

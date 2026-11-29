@@ -1,4 +1,4 @@
-from utils.emojis import get_emoji
+from utils.emojis import get_emoji, get_plain_emoji
 import random
 import datetime
 import math
@@ -553,7 +553,7 @@ async def cmd_trivia(event, db: AsyncSession):
 async def handle_trivia_answer(callback: CallbackQuery, db: AsyncSession):
     parts = callback.data.split(":")
     if len(parts) != 4:
-        await callback.answer(f"{get_emoji('error')} Invalid game session.", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} Invalid game session.", show_alert=True)
         return
         
     _, play_id_str, q_idx_str, opt_idx_str = parts
@@ -562,11 +562,11 @@ async def handle_trivia_answer(callback: CallbackQuery, db: AsyncSession):
     opt_idx = int(opt_idx_str)
     
     if callback.from_user.id != play_id:
-        await callback.answer(f"{get_emoji('error')} This trivia challenge is not yours! Start a new one with /trivia.", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} This trivia challenge is not yours! Start a new one with /trivia.", show_alert=True)
         return
         
     if q_idx >= len(TRIVIA_QUESTIONS):
-        await callback.answer(f"{get_emoji('error')} Question no longer exists.", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} Question no longer exists.", show_alert=True)
         return
         
     question_data = TRIVIA_QUESTIONS[q_idx]
@@ -803,7 +803,7 @@ def render_mines_keyboard(user_id: int, state: dict) -> InlineKeyboardMarkup:
 async def handle_mines_click(callback: CallbackQuery, db: AsyncSession):
     parts = callback.data.split(":")
     if len(parts) != 3:
-        await callback.answer(f"{get_emoji('error')} Invalid session.", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} Invalid session.", show_alert=True)
         return
 
     _, play_id_str, idx_str = parts
@@ -811,19 +811,19 @@ async def handle_mines_click(callback: CallbackQuery, db: AsyncSession):
     idx = int(idx_str)
 
     if callback.from_user.id != play_id:
-        await callback.answer(f"{get_emoji('error')} This game is not yours! Start a new one with /mines.", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} This game is not yours! Start a new one with /mines.", show_alert=True)
         return
 
     stmt = select(ActiveGame).where(ActiveGame.user_id == play_id, ActiveGame.game_type == "mines")
     res = await db.execute(stmt)
     game = res.scalar_one_or_none()
     if not game:
-        await callback.answer(f"{get_emoji('error')} Game not found. Start a new one with /mines.", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} Game not found. Start a new one with /mines.", show_alert=True)
         return
 
     state = json.loads(game.data)
     if state["status"] != "playing":
-        await callback.answer(f"{get_emoji('error')} Game already finished.", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} Game already finished.", show_alert=True)
         return
 
     mines = state["mines"]
@@ -882,7 +882,7 @@ async def handle_mines_click(callback: CallbackQuery, db: AsyncSession):
                 )
             )
             await callback.message.edit_text(card, parse_mode="HTML", reply_markup=kb)
-            await callback.answer(f"{get_emoji('trophy')} Maximum win! All safe tiles cleared!", show_alert=True)
+            await callback.answer(f"{get_plain_emoji('trophy')} Maximum win! All safe tiles cleared!", show_alert=True)
         else:
             game.data = json.dumps(state)
             await db.commit()
@@ -901,7 +901,7 @@ async def handle_mines_click(callback: CallbackQuery, db: AsyncSession):
                 + f"\n{get_emoji('pointer')} Keep clicking or cash out!"
             )
             await callback.message.edit_text(card, parse_mode="HTML", reply_markup=kb)
-            await callback.answer(f"{get_emoji('gem')} Diamond found!")
+            await callback.answer(f"{get_plain_emoji('gem')} Diamond found!")
 
 @router.callback_query(F.data.startswith("mines_cashout:"))
 async def handle_mines_cashout(callback: CallbackQuery, db: AsyncSession):
@@ -911,14 +911,14 @@ async def handle_mines_cashout(callback: CallbackQuery, db: AsyncSession):
 
     play_id = int(parts[1])
     if callback.from_user.id != play_id:
-        await callback.answer(f"{get_emoji('error')} This game is not yours!", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} This game is not yours!", show_alert=True)
         return
 
     stmt = select(ActiveGame).where(ActiveGame.user_id == play_id, ActiveGame.game_type == "mines")
     res = await db.execute(stmt)
     game = res.scalar_one_or_none()
     if not game:
-        await callback.answer(f"{get_emoji('error')} Game already finished.", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} Game already finished.", show_alert=True)
         return
 
     state = json.loads(game.data)

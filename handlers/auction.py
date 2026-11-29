@@ -1,4 +1,4 @@
-from utils.emojis import get_emoji
+from utils.emojis import get_emoji, get_plain_emoji
 import datetime
 import logging
 import asyncio
@@ -380,11 +380,11 @@ async def cb_bid_quick(callback: CallbackQuery, db: AsyncSession):
 
     auction = await db.get(Auction, auction_id)
     if not auction or auction.status != "active":
-        await callback.answer(f"{get_emoji('error')} This auction is no longer active!", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} This auction is no longer active!", show_alert=True)
         return
 
     if auction.seller_id == user_id:
-        await callback.answer(f"{get_emoji('error')} You cannot bid on your own auction!", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} You cannot bid on your own auction!", show_alert=True)
         return
 
     # Calculate bid amount
@@ -394,7 +394,7 @@ async def cb_bid_quick(callback: CallbackQuery, db: AsyncSession):
 
     user = await get_or_create_user(db, user_id, callback.from_user.username, callback.from_user.first_name)
     if user.coins < amount:
-        await callback.answer(f"{get_emoji('error')} Not enough coins! Balance: {user.coins:,}", show_alert=True)
+        await callback.answer(f"{get_plain_emoji('error')} Not enough coins! Balance: {user.coins:,}", show_alert=True)
         return
 
     # Refund previous highest bidder
@@ -415,7 +415,7 @@ async def cb_bid_quick(callback: CallbackQuery, db: AsyncSession):
     db.add(bid_log)
     await db.commit()
 
-    await callback.answer(f"{get_emoji('party')} Bid of {amount:,} placed!", show_alert=False)
+    await callback.answer(f"{get_plain_emoji('party')} Bid of {amount:,} placed!", show_alert=False)
     
     # Update active auction card caption
     card = await build_active_auction_card(auction, db)
