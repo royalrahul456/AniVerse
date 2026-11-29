@@ -101,7 +101,7 @@ ALL_BOT_COMMANDS = {
     "games", "spin", "daily", "weekly", "monthly", "yearly", "coinflip",
     "dice", "dart", "trivia", "endmines", "mines", "scramble", "rob", "xo", "tictactoe",
     # Winter Event
-    "winter", "event", "advent", "winterquests", "quests", "snowball", "boss", "attack", "santa", "wintershop", "winterbox", "wintertop", "vipwinter", "toggleevent", "wintertoggle",
+    "winter", "event", "advent", "winterclaim", "winterquests", "quests", "snowball", "boss", "attack", "santa", "wintershop", "winterbox", "wintertop", "vipwinter", "toggleevent", "wintertoggle",
     # Catch & Guess
     "guess", "catch", "snatch", "nameguess", "togglenameguess",
     # Spawns & Settings
@@ -438,6 +438,7 @@ async def main():
         BotCommand(command="togglespawn", description="⚡ Toggle wild character spawns (Bot Admin)"),
         BotCommand(command="games", description="🎮 Open Arcade Games Center"),
         BotCommand(command="winter", description="❄️ Winter Frostfall Festival Hub"),
+        BotCommand(command="winterclaim", description="❄️ Claim a free daily Winter character"),
         BotCommand(command="advent", description="📅 Claim 25-Day Advent Calendar gift"),
         BotCommand(command="winterquests", description="📋 Daily Winter Quests & Mystery Box"),
         BotCommand(command="snowball", description="☃️ Throw a snowball in chat"),

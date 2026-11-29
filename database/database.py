@@ -136,6 +136,7 @@ async def init_db():
         "ALTER TABLE winter_event_progress ADD COLUMN daily_boss_hits INTEGER DEFAULT 0",
         "ALTER TABLE winter_event_progress ADD COLUMN daily_quest_claimed BOOLEAN DEFAULT FALSE",
         "ALTER TABLE winter_event_progress ADD COLUMN last_vip_winter_date VARCHAR(20)",
+        "ALTER TABLE winter_event_progress ADD COLUMN last_winter_claim_at BIGINT DEFAULT 0",
         "ALTER TABLE winter_bosses ADD COLUMN level INTEGER DEFAULT 1",
     ]:
         async with engine.begin() as conn:

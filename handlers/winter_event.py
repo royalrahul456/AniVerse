@@ -146,20 +146,22 @@ def _hub_keyboard(boxes: int = 0, is_vip: bool = False):
     builder = InlineKeyboardBuilder()
     builder.row(
         InlineKeyboardButton(text="📅 Advent Calendar", callback_data="winter_advent"),
+        InlineKeyboardButton(text="❄️ Winter Claim", callback_data="winter_claim"),
+    )
+    builder.row(
         InlineKeyboardButton(text="📋 Daily Quests", callback_data="winter_quests"),
-    )
-    builder.row(
         InlineKeyboardButton(text="☃️ Snowball Fight", callback_data="winter_snowball"),
-        InlineKeyboardButton(text="🐉 Frost Boss", callback_data="winter_boss"),
     )
     builder.row(
+        InlineKeyboardButton(text="🐉 Frost Boss", callback_data="winter_boss"),
         InlineKeyboardButton(text="🎅 Secret Santa", callback_data="winter_santa"),
-        InlineKeyboardButton(text="🛍️ Winter Shop", callback_data="winter_shop"),
     )
-    row_bottom = [InlineKeyboardButton(text="🏆 Leaderboard", callback_data="winter_top_snowflakes")]
+    builder.row(
+        InlineKeyboardButton(text="🛍️ Winter Shop", callback_data="winter_shop"),
+        InlineKeyboardButton(text="🏆 Leaderboard", callback_data="winter_top_snowflakes"),
+    )
     if is_vip:
-        row_bottom.append(InlineKeyboardButton(text="👑 VIP Daily Gift", callback_data="winter_vip_gift"))
-    builder.row(*row_bottom)
+        builder.row(InlineKeyboardButton(text="👑 VIP Daily Gift", callback_data="winter_vip_gift"))
     if boxes > 0:
         builder.row(InlineKeyboardButton(text=f"🎁 Open Mystery Box ({boxes})", callback_data="winter_open_box"))
     return builder.as_markup()
@@ -205,6 +207,7 @@ async def cmd_winter_hub(event, db: AsyncSession):
             f"☃️ <b>Winter Catches:</b> {user.winter_catches or 0}\n\n"
             "<b>Commands:</b>\n"
             "• <code>/advent</code> — 25-day gift calendar\n"
+            "• <code>/winterclaim</code> — Daily free Winter character\n"
             "• <code>/winterquests</code> — Daily quests (+1 🎁 Box)\n"
             "• <code>/snowball</code> — Throw snowballs (5/day, VIP: 8)\n"
             "• <code>/boss</code> &amp; <code>/attack</code> — Multi-tier Frost Boss\n"
@@ -1117,3 +1120,66 @@ async def cmd_vip_winter(event, db: AsyncSession):
         builder.row(InlineKeyboardButton(text=f"🎁 Open Mystery Box ({progress.winter_boxes})", callback_data="winter_open_box"))
     builder.row(InlineKeyboardButton(text="🔙 Winter Hub", callback_data="winter_hub"))
     await _reply_or_edit(event, text, builder.as_markup())
+
+
+# ----------------------------------------------------
+# 10. DAILY WINTER CHARACTER CLAIM (/winterclaim)
+# ----------------------------------------------------
+@router.callback_query(F.data == "winter_claim")
+@router.message(Command("winterclaim"))
+async def cmd_winter_claim(event, db: AsyncSession):
+    if not is_winter_event_active(user_id=event.from_user.id):
+        await _reply_or_edit(event, _event_inactive_text())
+        return
+
+    user = await get_or_create_user(db, event.from_user.id, event.from_user.username, event.from_user.first_name)
+    progress = await get_or_create_winter_progress(db, user.user_id)
+
+    now = get_ist_now()
+    today_reset = now.replace(hour=5, minute=30, second=0, microsecond=0)
+    if now < today_reset:
+        last_reset = today_reset - datetime.timedelta(days=1)
+        next_reset = today_reset
+    else:
+        last_reset = today_reset
+        next_reset = today_reset + datetime.timedelta(days=1)
+
+    last_ts = progress.last_winter_claim_at or 0
+    last_dt = datetime.datetime.fromtimestamp(last_ts, tz=now.tzinfo)
+    if last_dt >= last_reset:
+        rem = int((next_reset - now).total_seconds())
+        hrs = rem // 3600
+        mins = (rem % 3600) // 60
+        msg = (
+            "❄️ <b>Winter Claim Cooldown</b>\n\n"
+            + format_blockquote(f"You already claimed your daily <b>Winter</b> character!\nCome back in <b>{hrs}h {mins}m</b>.")
+        )
+        builder = InlineKeyboardBuilder()
+        builder.row(InlineKeyboardButton(text="🔙 Winter Hub", callback_data="winter_hub"))
+        await _reply_or_edit(event, msg, builder.as_markup())
+        return
+
+    char = await get_random_character_by_rarity(db, config.WINTER_RARITY_NAME)
+    if not char:
+        await _reply_or_edit(event, "❌ No <b>Winter</b> rarity characters found in the database yet.")
+        return
+
+    progress.last_winter_claim_at = int(time.time())
+    user.winter_catches = (user.winter_catches or 0) + 1
+    db.add(UserCharacter(user_id=user.user_id, character_id=char.id, nickname=char.name))
+    snow_added = await award_snowflakes(db, user, 15)
+    await db.commit()
+
+    r_emoji = get_rarity_emoji(char.rarity)
+    text = (
+        "❄️ <b>Daily Winter Claim!</b> 🎄\n\n"
+        + format_blockquote(
+            f"✨ <b>Character:</b> {escape_html(char.name)}\n"
+            f"🎦 <b>Anime:</b> {escape_html(char.anime)}\n"
+            f"{r_emoji} <b>Rarity:</b> {char.rarity}\n"
+            f"❄️ <b>Bonus:</b> +{snow_added} Snowflakes"
+        )
+    )
+    builder = InlineKeyboardBuilder()
+    builder.row(InlineKeyboardButton(text="🔙 Winter Hub", callback_data="winter_hub"))
+    await _send_character_pull(event, char, text, builder.as_markup())

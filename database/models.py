@@ -204,6 +204,7 @@ class WinterEventProgress(Base):
     daily_boss_hits = Column(Integer, default=0)
     daily_quest_claimed = Column(Boolean, default=False)
     last_vip_winter_date = Column(String(20), nullable=True)
+    last_winter_claim_at = Column(BigInteger, default=0)
 
 
 class WinterBoss(Base):
