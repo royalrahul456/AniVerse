@@ -445,6 +445,183 @@ async def cmd_addallcollection(message: Message, db: AsyncSession):
     except Exception:
         pass
 
+
+@router.message(Command("removeallcollection", "remallcollection", "clearcollection", "removeallchars", "takeallchars", "clearharem"))
+async def cmd_removeallcollection(message: Message, db: AsyncSession):
+    """Admin/Owner command to remove all characters from a user's collection."""
+    if not await is_admin(message, db):
+        await message.reply(f"{get_emoji('no_entry')} Only bot owners and admins can remove a user's collection!")
+        return
+
+    text = message.text or ""
+    tokens = text.strip().split()
+    args = tokens[1:]
+    reply = message.reply_to_message
+
+    target_user_id = None
+    target_username = None
+    target_first_name = None
+
+    entity_user = None
+    if message.entities and len(args) >= 1:
+        for entity in message.entities:
+            if entity.type == "text_mention" and entity.user:
+                entity_str = text[entity.offset:entity.offset + entity.length]
+                if entity_str == args[0]:
+                    entity_user = entity.user
+                    break
+
+    if len(args) >= 1:
+        target_user_id, target_username, target_first_name = await resolve_target_user(args[0], db, message.bot, entity_user=entity_user)
+    elif reply and reply.from_user and not reply.from_user.is_bot:
+        target_user_id = reply.from_user.id
+        target_username = reply.from_user.username
+        target_first_name = reply.from_user.first_name
+    else:
+        await message.reply(
+            f"{get_emoji('warning')} <b>Usage:</b>\n"
+            "• <code>/removeallcollection &lt;user_id or @username&gt;</code>\n"
+            "• Reply to a user's message with: <code>/removeallcollection</code>\n\n"
+            "<i>Aliases:</i> <code>/clearcollection</code>, <code>/clearharem</code>, <code>/takeallchars</code>",
+            parse_mode="HTML"
+        )
+        return
+
+    if not target_user_id:
+        await message.reply(f"{get_emoji('error')} Could not resolve target user from <code>{escape_html(args[0] if args else 'N/A')}</code>.", parse_mode="HTML")
+        return
+
+    count_stmt = select(func.count(UserCharacter.id)).where(UserCharacter.user_id == target_user_id)
+    removed_count = (await db.execute(count_stmt)).scalar() or 0
+
+    if removed_count == 0:
+        await message.reply(f"{get_emoji('warning')} User <code>{target_user_id}</code> already has <b>0</b> characters in their collection.", parse_mode="HTML")
+        return
+
+    await db.execute(delete(UserCharacter).where(UserCharacter.user_id == target_user_id))
+    target_user_obj = await get_or_create_user(
+        db, target_user_id, target_username or "", target_first_name or f"User {target_user_id}"
+    )
+    target_user_obj.total_catches = 0
+    target_user_obj.favorite_character_id = None
+    await db.commit()
+
+    user_display = f"<a href=\"tg://user?id={target_user_id}\">{escape_html(target_user_obj.first_name)}</a>" + (f" (@{target_user_obj.username})" if target_user_obj.username else "")
+    await message.reply(
+        f"🗑️ <b>COLLECTION CLEARED!</b>\n\n"
+        + format_blockquote(
+            f"👤 <b>User:</b> {user_display}\n"
+            f"🆔 <b>User ID:</b> <code>{target_user_id}</code>\n"
+            f"🎒 <b>Characters Removed:</b> <code>{removed_count:,}</code>"
+        ),
+        parse_mode="HTML"
+    )
+
+
+@router.message(Command("takechar", "removeuserchar", "remuserchar", "deluserchar", "take"))
+async def cmd_takechar(message: Message, db: AsyncSession):
+    """Admin/Owner command to remove a specific character from a user's collection."""
+    if not await is_admin(message, db):
+        await message.reply(f"{get_emoji('no_entry')} Only bot owners and admins can remove characters from a user!")
+        return
+
+    text = message.text or ""
+    tokens = text.strip().split()
+    args = tokens[1:]
+    reply = message.reply_to_message
+
+    target_user_id = None
+    target_username = None
+    target_first_name = None
+    char_id_str = None
+    qty_str = None
+
+    entity_user = None
+    if message.entities and len(args) >= 1:
+        for entity in message.entities:
+            if entity.type == "text_mention" and entity.user:
+                entity_str = text[entity.offset:entity.offset + entity.length]
+                if entity_str == args[0]:
+                    entity_user = entity.user
+                    break
+
+    if reply and reply.from_user and not reply.from_user.is_bot and len(args) >= 1 and args[0].isdigit():
+        target_user_id = reply.from_user.id
+        target_username = reply.from_user.username
+        target_first_name = reply.from_user.first_name
+        char_id_str = args[0]
+        qty_str = args[1].lower() if len(args) >= 2 else None
+    elif len(args) >= 2:
+        target_user_id, target_username, target_first_name = await resolve_target_user(args[0], db, message.bot, entity_user=entity_user)
+        char_id_str = args[1]
+        qty_str = args[2].lower() if len(args) >= 3 else None
+    else:
+        await message.reply(
+            f"{get_emoji('warning')} <b>Usage:</b>\n"
+            "• <code>/takechar &lt;user_id or @username&gt; &lt;character_id&gt; [count|all]</code>\n"
+            "• Reply to a user with: <code>/takechar &lt;character_id&gt; [count|all]</code>\n\n"
+            "<i>Aliases:</i> <code>/removeuserchar</code>, <code>/deluserchar</code>, <code>/take</code>",
+            parse_mode="HTML"
+        )
+        return
+
+    if not target_user_id:
+        await message.reply(f"{get_emoji('error')} Could not resolve target user.", parse_mode="HTML")
+        return
+
+    if not char_id_str or not char_id_str.isdigit():
+        await message.reply(f"{get_emoji('warning')} Please provide a valid numeric character ID.", parse_mode="HTML")
+        return
+
+    char_id = int(char_id_str)
+    char_res = await db.execute(select(Character).where(Character.id == char_id))
+    character = char_res.scalar_one_or_none()
+    if not character:
+        await message.reply(f"{get_emoji('error')} No character exists with ID <b>#{char_id}</b>!", parse_mode="HTML")
+        return
+
+    owned_res = await db.execute(
+        select(UserCharacter)
+        .where(UserCharacter.user_id == target_user_id, UserCharacter.character_id == char_id)
+        .order_by(UserCharacter.id.desc())
+    )
+    owned_rows = owned_res.scalars().all()
+    if not owned_rows:
+        await message.reply(f"{get_emoji('warning')} User <code>{target_user_id}</code> does not own <b>{escape_html(character.name)}</b> (#{char_id}).", parse_mode="HTML")
+        return
+
+    if qty_str == "all":
+        to_remove = owned_rows
+    elif qty_str and qty_str.isdigit() and int(qty_str) > 0:
+        to_remove = owned_rows[:int(qty_str)]
+    else:
+        to_remove = owned_rows[:1]
+
+    for row in to_remove:
+        await db.delete(row)
+
+    removed_count = len(to_remove)
+    remaining_count = len(owned_rows) - removed_count
+
+    target_user_obj = await get_or_create_user(
+        db, target_user_id, target_username or "", target_first_name or f"User {target_user_id}"
+    )
+    target_user_obj.total_catches = max(0, (target_user_obj.total_catches or 0) - removed_count)
+    if remaining_count == 0 and target_user_obj.favorite_character_id == char_id:
+        target_user_obj.favorite_character_id = None
+    await db.commit()
+
+    user_display = f"<a href=\"tg://user?id={target_user_id}\">{escape_html(target_user_obj.first_name)}</a>" + (f" (@{target_user_obj.username})" if target_user_obj.username else "")
+    await message.reply(
+        f"🗑️ <b>CHARACTER REMOVED FROM COLLECTION!</b>\n\n"
+        + format_blockquote(
+            f"👤 <b>User:</b> {user_display}\n"
+            f"🌟 <b>Character:</b> {escape_html(character.name)} (#{char_id})\n"
+            f"➖ <b>Removed:</b> <code>{removed_count}×</code> (Remaining: <code>{remaining_count}×</code>)"
+        ),
+        parse_mode="HTML"
+    )
+
 async def resolve_target_user(target_str: str, db: AsyncSession, bot, entity_user=None) -> tuple[int | None, str | None, str | None]:
     """Resolves a user ID or @username into (user_id, username, first_name)."""
     # 0. If Telegram provided the user entity directly (e.g. text_mention)

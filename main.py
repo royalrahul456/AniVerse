@@ -112,6 +112,8 @@ ALL_BOT_COMMANDS = {
     "hug", "kiss", "pat", "slap", "cuddle", "poke", "tickle", "kill", "wave", "smile", "yeet",
     # Admin & Owner
     "give", "giv", "givechar", "givecoins", "addallchars", "giveallchars", "addallcollection", "giveallcollection", "giveall",
+    "removeallcollection", "remallcollection", "clearcollection", "removeallchars", "takeallchars", "clearharem",
+    "takechar", "removeuserchar", "remuserchar", "deluserchar", "take",
     "transfersnatches", "transfersnatch", "transferall", "transfercatches",
     "addrarity", "delrarity", "deleterarity", "editrarityemoji", "editrarity",
     "addtochance", "addchance", "removefromchance", "remchance", "delchance",

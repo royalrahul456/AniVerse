@@ -146,11 +146,15 @@ def sync_daily_quest_date(progress: WinterEventProgress, today_str: Optional[str
         progress.daily_quest_claimed = False
 
 
+FINAL_BOSS_LEVEL = 15
+
+
 def _boss_spec_for_level(level: int) -> tuple[str, int]:
     tiers = {
         1: ("Frost Goblin King", 15000),
         2: ("Ice Dragon Boreas", 30000),
         3: ("The Frost King", 50000),
+        FINAL_BOSS_LEVEL: ("Eternal Frost Overlord (Final Boss)", 500000),
     }
     if level in tiers:
         return tiers[level]

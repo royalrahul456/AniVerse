@@ -17,6 +17,7 @@ from utils.emojis import get_emoji
 from utils.formatters import escape_html, format_blockquote, get_rarity_emoji
 from utils.settings import get_winter_event_enabled, set_winter_event_enabled
 from utils.winter import (
+    FINAL_BOSS_LEVEL,
     award_snowflakes,
     get_event_day,
     get_ist_now,
@@ -49,27 +50,27 @@ WINTER_SHOP_ITEMS = {
     "box_frost": {
         "name": "Frost Mythical Box",
         "emoji": "🧊",
-        "cost": 250,
+        "cost": 2000,
         "desc": "High Winter (50%) & Mythical (15%) chance!",
     },
     "tag_frostborn": {
         "name": "Tag: ❄️ Frostborn",
         "emoji": "🏷️",
-        "cost": 180,
+        "cost": 2000,
         "tag": "❄️ Frostborn",
         "desc": "Equips the limited ❄️ Frostborn profile tag",
     },
     "tag_santa": {
         "name": "Tag: 🎅 Santa's Ace",
         "emoji": "🏷️",
-        "cost": 220,
+        "cost": 2000,
         "tag": "🎅 Santa's Ace",
         "desc": "Equips the limited 🎅 Santa's Ace profile tag",
     },
     "tag_sovereign": {
         "name": "Tag: 👑 Winter Sovereign",
         "emoji": "🏷️",
-        "cost": 300,
+        "cost": 2000,
         "tag": "👑 Winter Sovereign",
         "desc": "Equips the limited 👑 Winter Sovereign profile tag",
     },
@@ -566,16 +567,23 @@ async def cmd_boss(event, db: AsyncSession):
     boss = await get_or_create_winter_boss(db)
     await db.commit()
 
+    boss_lvl = boss.level or 1
+    is_final = boss_lvl >= FINAL_BOSS_LEVEL
     bar = _hp_bar(boss.current_hp, boss.max_hp)
     status = (
-        "💀 <b>DEFEATED!</b> Summon the next tier below!"
+        ("👑 <b>FINAL BOSS DEFEATED!</b> Re-challenge the Final Boss below!" if is_final else "💀 <b>DEFEATED!</b> Summon the next tier below!")
         if boss.defeated
         else f"❤️ <b>HP:</b> [{bar}] {boss.current_hp:,} / {boss.max_hp:,}"
     )
 
     builder = InlineKeyboardBuilder()
     if boss.defeated:
-        builder.row(InlineKeyboardButton(text=f"🐉 Summon Lv.{(boss.level or 1) + 1} Boss", callback_data="winter_boss_next"))
+        if is_final:
+            builder.row(InlineKeyboardButton(text=f"🔥 Re-summon Final Boss (Lv.{FINAL_BOSS_LEVEL})", callback_data="winter_boss_next"))
+        else:
+            next_lvl = boss_lvl + 1
+            btn_label = f"🔥 Summon FINAL BOSS (Lv.{next_lvl})" if next_lvl == FINAL_BOSS_LEVEL else f"🐉 Summon Lv.{next_lvl} Boss"
+            builder.row(InlineKeyboardButton(text=btn_label, callback_data="winter_boss_next"))
     else:
         builder.row(
             InlineKeyboardButton(text="⚔️ Attack Boss (Free)", callback_data="winter_boss_attack"),
@@ -583,8 +591,9 @@ async def cmd_boss(event, db: AsyncSession):
         )
     builder.row(InlineKeyboardButton(text="🔙 Winter Hub", callback_data="winter_hub"))
 
+    title_prefix = "🔥 <b>FINAL BOSS" if is_final else "🐉 <b>World Boss"
     text = (
-        f"🐉 <b>World Boss (Lv.{boss.level or 1}): {escape_html(boss.name)}</b>\n\n"
+        f"{title_prefix} (Lv.{boss_lvl}): {escape_html(boss.name)}</b>\n\n"
         + format_blockquote(
             f"{status}\n\n"
             f"⚔️ <b>Your Total Raid Damage:</b> {progress.boss_damage:,}\n"
@@ -604,9 +613,11 @@ async def cb_boss_next(callback: CallbackQuery, db: AsyncSession):
         return
     boss = await get_or_create_winter_boss(db)
     if boss.defeated:
-        await spawn_next_winter_boss(db, (boss.level or 1) + 1)
+        next_lvl = FINAL_BOSS_LEVEL if (boss.level or 1) >= FINAL_BOSS_LEVEL else (boss.level or 1) + 1
+        await spawn_next_winter_boss(db, next_lvl)
         await db.commit()
-        await callback.answer("A stronger Frost Boss has appeared!", show_alert=False)
+        msg = "🔥 The FINAL BOSS has appeared!" if next_lvl == FINAL_BOSS_LEVEL else "A stronger Frost Boss has appeared!"
+        await callback.answer(msg, show_alert=False)
     await cmd_boss(callback, db)
 
 
@@ -619,7 +630,8 @@ async def _perform_boss_attack(event, db: AsyncSession, spend_snow: bool = False
     progress = await get_or_create_winter_progress(db, user.user_id)
     boss = await get_or_create_winter_boss(db)
     if boss.defeated:
-        boss = await spawn_next_winter_boss(db, (boss.level or 1) + 1)
+        next_lvl = FINAL_BOSS_LEVEL if (boss.level or 1) >= FINAL_BOSS_LEVEL else (boss.level or 1) + 1
+        boss = await spawn_next_winter_boss(db, next_lvl)
 
     is_vip = is_premium_user(user)
     cooldown_secs = (BOSS_COOLDOWN_SECONDS // 2) if is_vip else BOSS_COOLDOWN_SECONDS
@@ -662,7 +674,7 @@ async def _perform_boss_attack(event, db: AsyncSession, spend_snow: bool = False
     progress.boss_damage = (progress.boss_damage or 0) + dmg
     sync_daily_quest_date(progress)
     progress.daily_boss_hits = (progress.daily_boss_hits or 0) + 1
-    snow_gain = await award_snowflakes(db, user, random.randint(10, 20))
+    snow_gain = await award_snowflakes(db, user, 1, apply_blizzard=False, apply_vip=False)
 
     defeated_now = False
     if boss.current_hp == 0 and not boss.defeated:
@@ -673,22 +685,29 @@ async def _perform_boss_attack(event, db: AsyncSession, spend_snow: bool = False
 
     await db.commit()
 
+    boss_lvl = boss.level or 1
+    is_final = boss_lvl >= FINAL_BOSS_LEVEL
     bar = _hp_bar(boss.current_hp, boss.max_hp)
     extra = f"\n❄️ <i>Winter Favorite Bonus: +{fav_bonus} DMG</i>" if fav_bonus else ""
     victory = f"\n\n🎉 <b>{escape_html(boss.name)} HAS FALLEN!</b> Victory rewards sent to all raiders!" if defeated_now else ""
 
     text = (
-        f"⚔️ <b>Boss Strike — {escape_html(boss.name)} (Lv.{boss.level or 1})</b>\n\n"
+        f"⚔️ <b>Boss Strike — {escape_html(boss.name)} (Lv.{boss_lvl})</b>\n\n"
         + format_blockquote(
             f"💥 <b>Damage Dealt:</b> {dmg} DMG{extra}\n"
-            f"❄️ <b>Earned:</b> +{snow_gain} Snowflakes\n"
+            f"❄️ <b>Earned:</b> +{snow_gain} Snowflake\n"
             f"❤️ <b>Boss HP:</b> [{bar}] {boss.current_hp:,} / {boss.max_hp:,}"
             f"{victory}"
         )
     )
     builder = InlineKeyboardBuilder()
     if boss.defeated:
-        builder.row(InlineKeyboardButton(text=f"🐉 Summon Lv.{(boss.level or 1) + 1} Boss", callback_data="winter_boss_next"))
+        if is_final:
+            builder.row(InlineKeyboardButton(text=f"🔥 Re-summon Final Boss (Lv.{FINAL_BOSS_LEVEL})", callback_data="winter_boss_next"))
+        else:
+            next_lvl = boss_lvl + 1
+            btn_label = f"🔥 Summon FINAL BOSS (Lv.{next_lvl})" if next_lvl == FINAL_BOSS_LEVEL else f"🐉 Summon Lv.{next_lvl} Boss"
+            builder.row(InlineKeyboardButton(text=btn_label, callback_data="winter_boss_next"))
     else:
         builder.row(InlineKeyboardButton(text="❄️ Power Strike (10 ❄️)", callback_data="winter_boss_boost"))
     builder.row(InlineKeyboardButton(text="🔙 Boss Status", callback_data="winter_boss"))
