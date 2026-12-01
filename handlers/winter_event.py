@@ -42,7 +42,8 @@ WINTER_SHOP_ITEMS = {
     "box_normal": {
         "name": "Winter Mystery Box",
         "emoji": "🎁",
-        "cost": 75,
+        "cost": 20000,
+        "currency": "coins",
         "desc": "Rolls Rare / Epic / Legendary / Winter character",
     },
     "box_frost": {
@@ -888,13 +889,18 @@ async def cmd_wintershop(event, db: AsyncSession):
     user = await get_or_create_user(db, event.from_user.id, event.from_user.username, event.from_user.first_name)
     is_vip = is_premium_user(user)
     vip_header = "👑 <b>VIP Discount Active:</b> 20% OFF all items!\n" if is_vip else ""
-    lines = [f"{vip_header}❄️ <b>Your Snowflakes:</b> {(user.snowflakes or 0):,}\n"]
+    lines = [
+        f"{vip_header}❄️ <b>Your Snowflakes:</b> {(user.snowflakes or 0):,}\n"
+        f"{config.CURRENCY_EMOJI} <b>Your {config.CURRENCY_NAME}:</b> {(user.coins or 0):,}\n"
+    ]
     builder = InlineKeyboardBuilder()
 
     for key, item in WINTER_SHOP_ITEMS.items():
         cost = int(round(item["cost"] * 0.8)) if is_vip else item["cost"]
-        lines.append(f"{item['emoji']} <b>{item['name']}</b> — <b>{cost} ❄️</b>\n<i>{item['desc']}</i>")
-        builder.row(InlineKeyboardButton(text=f"{item['emoji']} {item['name']} ({cost} ❄️)", callback_data=f"winter_buy_{key}"))
+        currency = item.get("currency", "snowflakes")
+        price_str = f"{cost:,} {config.CURRENCY_EMOJI}" if currency == "coins" else f"{cost:,} ❄️"
+        lines.append(f"{item['emoji']} <b>{item['name']}</b> — <b>{price_str}</b>\n<i>{item['desc']}</i>")
+        builder.row(InlineKeyboardButton(text=f"{item['emoji']} {item['name']} ({price_str})", callback_data=f"winter_buy_{key}"))
 
     builder.row(
         InlineKeyboardButton(text="🎨 Profile Themes (/shop)", callback_data="dm_shop"),
@@ -920,11 +926,18 @@ async def cb_winter_buy(callback: CallbackQuery, db: AsyncSession):
     user = await get_or_create_user(db, callback.from_user.id, callback.from_user.username, callback.from_user.first_name)
     is_vip = is_premium_user(user)
     cost = int(round(item["cost"] * 0.8)) if is_vip else item["cost"]
-    if (user.snowflakes or 0) < cost:
-        await callback.answer(f"Need {cost} ❄️ Snowflakes! You have {user.snowflakes or 0} ❄️.", show_alert=True)
-        return
+    currency = item.get("currency", "snowflakes")
 
-    user.snowflakes -= cost
+    if currency == "coins":
+        if (user.coins or 0) < cost:
+            await callback.answer(f"Need {cost:,} {config.CURRENCY_NAME}! You have {(user.coins or 0):,}.", show_alert=True)
+            return
+        user.coins -= cost
+    else:
+        if (user.snowflakes or 0) < cost:
+            await callback.answer(f"Need {cost:,} ❄️ Snowflakes! You have {(user.snowflakes or 0):,} ❄️.", show_alert=True)
+            return
+        user.snowflakes -= cost
 
     if item_key in ("box_normal", "box_frost"):
         await db.commit()
