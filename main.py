@@ -94,7 +94,7 @@ ALL_BOT_COMMANDS = {
     # Start / Help / Info
     "start", "help", "ping", "guide",
     # Profile & Collections
-    "profile", "harem", "bag", "check", "cid", "search", "anime", "claim",
+    "profile", "harem", "bag", "achievements", "achievement", "check", "cid", "search", "anime", "claim",
     "claimchance", "claimchances", "leaderboard", "settheme", "pay", "chk",
     "balance", "gift", "vipclaim", "vipplan", "vip", "premiumplan", "fav", "favorite",
     # Games & Arcade
@@ -456,6 +456,7 @@ async def main():
         BotCommand(command="help", description="📖 Guide & Help Center"),
         BotCommand(command="profile", description="👤 View trainer profile card"),
         BotCommand(command="harem", description="🎒 View your character collection"),
+        BotCommand(command="achievements", description="🎖️ View catch milestones & achievements"),
         BotCommand(command="leaderboard", description="🏆 Global trainer rankings"),
         BotCommand(command="check", description="🔍 Check character details & owners"),
         BotCommand(command="cid", description="🆔 View character variants by ID"),
@@ -463,6 +464,7 @@ async def main():
         BotCommand(command="anime", description="📺 Filter characters by anime title"),
         BotCommand(command="claim", description="🎁 Claim a free daily character"),
         BotCommand(command="vipclaim", description="👑 VIP daily Amv & Expensive summon"),
+        BotCommand(command="vipshop", description="👑 Exclusive daily VIP character shop"),
         BotCommand(command="vipplan", description="👑 View VIP membership plans & status"),
         BotCommand(command="daily", description="🔥 Claim your daily streak reward"),
         BotCommand(command="weekly", description="🎁 Claim your weekly bonus reward"),

@@ -1938,6 +1938,7 @@ async def cmd_vipplan(message: Message, db: AsyncSession):
         + format_blockquote(
             "🌟 <b>VIP EXCLUSIVE PERKS:</b>\n"
             "• 🎬 <b>Daily /vipclaim:</b> Guaranteed <b>Amv</b> or <b>Expensive</b> character drop (50/50 chance)!\n"
+            "• 👑 <b>Exclusive /vipshop:</b> Daily 5 AM rotating shop with rare &amp; limited characters\n"
             "• 🪙 <b>2× Catch Coins:</b> Double Gold earned from catching & guessing characters\n"
             "• 💡 <b>Free Spawn Hints:</b> Reveal complete character names for free on wild spawns\n"
             "• 🪙 <b>Daily Bonus Gold:</b> +1,000 to +2,500 Gold every /vipclaim\n"
@@ -1963,3 +1964,58 @@ async def cmd_vipplan(message: Message, db: AsyncSession):
             await message.reply_video(cover, caption=text, parse_mode="HTML")
         except Exception:
             await message.reply(text, parse_mode="HTML")
+
+
+ACHIEVEMENTS = [
+    (100, "🥉 First Snatch"),
+    (200, "🥈 Rising Otaku"),
+    (350, "🥇 Waifu Collector"),
+    (500, "💎 Elite Summoner"),
+    (1000, "🏆 Harem Champion"),
+    (5000, "🌟 Anime Legend"),
+    (10000, "👑 Grand Senpai"),
+    (25000, "🔮 Mythic Overlord"),
+]
+
+
+def get_milestone_unlock_banner(total_catches: int) -> str:
+    """Return an achievement unlock banner if total_catches hits an exact milestone, else ''."""
+    for req, title in ACHIEVEMENTS:
+        if total_catches == req:
+            return f"\n\n🏆 <b>ACHIEVEMENT UNLOCKED!</b>\n✨ <b>{title}</b> ({req:,} catches)"
+    return ""
+
+
+@router.message(Command("achievements", "achievement"))
+async def cmd_achievements(message: Message, db: AsyncSession):
+    """Display catch-count milestone achievements and progress bars."""
+    user = await get_or_create_user(
+        db,
+        message.from_user.id,
+        message.from_user.username if message.from_user else "",
+        message.from_user.first_name if message.from_user else "Trainer",
+    )
+
+    total_catches = (
+        await db.execute(
+            select(func.count(UserCharacter.id)).where(UserCharacter.user_id == user.user_id)
+        )
+    ).scalar() or 0
+
+    unlocked_count = sum(1 for req, _ in ACHIEVEMENTS if total_catches >= req)
+    lines = []
+    for req, title in ACHIEVEMENTS:
+        if total_catches >= req:
+            lines.append(f"✅ <b>{title}</b> — {req:,} catches")
+        else:
+            filled = min(8, max(0, int((total_catches / req) * 8)))
+            bar = "█" * filled + "░" * (8 - filled)
+            lines.append(f"🔒 <b>{title}</b>\n    <code>[{bar}]</code> {total_catches:,}/{req:,}")
+
+    text = (
+        f"{get_emoji('trophy')} <b>{escape_html(user.first_name or 'Trainer')}'s Achievements</b>\n"
+        f"🎖️ <b>Unlocked:</b> {unlocked_count}/{len(ACHIEVEMENTS)} | "
+        f"<b>Total Catches:</b> {total_catches:,}\n\n"
+        + format_blockquote("\n".join(lines))
+    )
+    await message.reply(text, parse_mode="HTML")
