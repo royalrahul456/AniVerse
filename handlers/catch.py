@@ -9,7 +9,7 @@ from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
 from aiogram.utils.keyboard import InlineKeyboardBuilder
-from aiogram.types import InlineKeyboardButton
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete, update
 from sqlalchemy.orm import joinedload
@@ -24,6 +24,8 @@ logger = logging.getLogger(__name__)
 
 character_cache = {}
 active_games = {} # chat_id -> dict with game details
+spawn_hint_buyers = {} # spawn_id -> set of user_ids who unlocked the hint
+SPAWN_HINT_COST = 5000
 
 def schedule_message_deletion(bot, chat_id: int, message_id: int, delay: int = 120):
     """Schedules background auto-deletion of a Telegram message after `delay` seconds."""
@@ -107,22 +109,26 @@ async def spawn_character(chat_id: int, db: AsyncSession, bot, custom_rarity: st
             f"{get_emoji('pointer')} <code>/guess &lt;name&gt;</code>"
         )
     )
-    
+
+    hint_kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="💡 Hint (5,000 Gold)", callback_data=f"spawn_hint:{chat_id}:{character.id}")]
+    ])
+
     msg = None
     try:
         if character.image_url:
             try:
-                msg = await bot.send_photo(chat_id, character.image_url, caption=caption, parse_mode="HTML")
+                msg = await bot.send_photo(chat_id, character.image_url, caption=caption, parse_mode="HTML", reply_markup=hint_kb)
             except Exception:
                 try:
-                    msg = await bot.send_video(chat_id, character.image_url, caption=caption, parse_mode="HTML")
+                    msg = await bot.send_video(chat_id, character.image_url, caption=caption, parse_mode="HTML", reply_markup=hint_kb)
                 except Exception:
                     try:
-                        msg = await bot.send_animation(chat_id, character.image_url, caption=caption, parse_mode="HTML")
+                        msg = await bot.send_animation(chat_id, character.image_url, caption=caption, parse_mode="HTML", reply_markup=hint_kb)
                     except Exception:
-                        msg = await bot.send_message(chat_id, caption, parse_mode="HTML")
+                        msg = await bot.send_message(chat_id, caption, parse_mode="HTML", reply_markup=hint_kb)
         else:
-            msg = await bot.send_message(chat_id, caption, parse_mode="HTML")
+            msg = await bot.send_message(chat_id, caption, parse_mode="HTML", reply_markup=hint_kb)
         
         if msg:
             active_spawn.message_id = msg.message_id
@@ -390,6 +396,83 @@ async def cmd_togglenameguess(message: Message, db: AsyncSession, bot):
 # CALLBACK HANDLERS
 # ----------------------------------------------------
 
+@router.callback_query(F.data.startswith("spawn_hint:"))
+async def cb_spawn_hint(callback: CallbackQuery, db: AsyncSession):
+    """Handles paid hint button on wild character spawns (5,000 Gold per unlock)."""
+    try:
+        parts = callback.data.split(":")
+        chat_id = int(parts[1])
+        char_id = int(parts[2])
+
+        spawn_stmt = (
+            select(ActiveSpawn)
+            .options(joinedload(ActiveSpawn.character))
+            .where(ActiveSpawn.chat_id == chat_id)
+        )
+        spawn_res = await db.execute(spawn_stmt)
+        spawn = spawn_res.scalar_one_or_none()
+
+        if not spawn or spawn.character_id != char_id:
+            await callback.answer(
+                f"{get_plain_emoji('error')} This character has already been caught or expired!",
+                show_alert=True
+            )
+            return
+
+        character = spawn.character
+        if not character:
+            c_res = await db.execute(select(Character).where(Character.id == spawn.character_id))
+            character = c_res.scalar_one_or_none()
+        if not character:
+            await callback.answer(
+                f"{get_plain_emoji('error')} Character data not found.",
+                show_alert=True
+            )
+            return
+
+        hint_text = generate_vowel_hint(character.name) or character.name
+        user_id = callback.from_user.id
+
+        buyers = spawn_hint_buyers.setdefault(spawn.id, set())
+        if user_id in buyers:
+            await callback.answer(
+                f"{get_plain_emoji('hint')} Hint (Already Unlocked):\n{hint_text}",
+                show_alert=True
+            )
+            return
+
+        user = await get_or_create_user(
+            db,
+            user_id,
+            callback.from_user.username or "",
+            callback.from_user.first_name or ""
+        )
+
+        if user.coins < SPAWN_HINT_COST:
+            await callback.answer(
+                f"{get_plain_emoji('error')} You need {SPAWN_HINT_COST:,} Gold for a hint!\n"
+                f"Your balance: {user.coins:,} Gold.",
+                show_alert=True
+            )
+            return
+
+        user.coins -= SPAWN_HINT_COST
+        await db.commit()
+        buyers.add(user_id)
+
+        await callback.answer(
+            f"{get_plain_emoji('hint')} Hint: {hint_text}\n\n"
+            f"{get_plain_emoji('coin')} Charged: {SPAWN_HINT_COST:,} Gold\n"
+            f"Remaining: {user.coins:,} Gold",
+            show_alert=True
+        )
+    except Exception as e:
+        logger.error(f"Error in spawn hint callback: {e}", exc_info=True)
+        try:
+            await callback.answer(f"{get_plain_emoji('error')} Could not load hint.", show_alert=True)
+        except Exception:
+            pass
+
 @router.callback_query(F.data.startswith("ng_hint:"))
 async def cb_nameguess_hint(callback: CallbackQuery, db: AsyncSession):
     try:
@@ -546,6 +629,7 @@ async def cmd_catch(message: Message, db: AsyncSession, bot):
         spawn_time = spawn.spawned_at
         seconds_taken = int((time.time() - spawn_time.timestamp())) if spawn_time else 5
 
+        spawn_hint_buyers.pop(spawn.id, None)
         await db.delete(spawn)
         await db.commit()
 
