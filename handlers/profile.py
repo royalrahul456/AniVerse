@@ -1943,6 +1943,7 @@ async def cmd_vipplan(message: Message, db: AsyncSession):
             "• 🪙 <b>Daily Bonus Gold:</b> +1,000 to +2,500 Gold every /vipclaim\n"
             "• 👑 <b>VIP Trainer Badge:</b> Displayed on your profile card & rank\n"
             "• 🎒 <b>Double Daily Claims:</b> Claim both /claim AND /vipclaim daily\n"
+            "• 🥷 <b>VIP Steal (/rob &amp; /steal):</b> 100% Success Rate + 100% Loot Boost (2×)\n"
             "• 🛡️ <b>Rob Defense Boost:</b> Increased defense against thief players\n\n"
             "💎 <b>VIP MEMBERSHIP PLANS:</b>\n"
             "• 🥉 <b>Weekly (7 Days):</b> ₹39\n"

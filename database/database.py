@@ -102,6 +102,12 @@ async def init_db():
 
     async with engine.begin() as conn:
         try:
+            await conn.execute(text("ALTER TABLE users ADD COLUMN rob_shields INTEGER DEFAULT 0"))
+        except Exception:
+            pass
+
+    async with engine.begin() as conn:
+        try:
             await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_user_characters_user_id ON user_characters (user_id)"))
         except Exception:
             pass

@@ -24,6 +24,7 @@ class User(Base):
     unlocked_themes = Column(Text, default="default")
     snowflakes = Column(Integer, default=0)
     winter_catches = Column(Integer, default=0)
+    rob_shields = Column(Integer, default=0)
 
     characters = relationship("UserCharacter", back_populates="owner", cascade="all, delete-orphan")
     favorite_character = relationship("Character", foreign_keys=[favorite_character_id])

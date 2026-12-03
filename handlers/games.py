@@ -978,7 +978,7 @@ async def cmd_scramble(event, db: AsyncSession):
         scram_msg = await message_obj.answer(card, parse_mode="HTML")
         schedule_message_deletion(message_obj.bot, message_obj.chat.id, scram_msg.message_id, 120)
 
-@router.message(Command("rob"))
+@router.message(Command("rob", "steal"))
 async def cmd_rob(message: Message, db: AsyncSession):
     user_id = message.from_user.id
     target_id = None
@@ -1044,19 +1044,39 @@ async def cmd_rob(message: Message, db: AsyncSession):
         limit.last_rob_at = now_ts
         limit.rob_count += 1
 
+    # Check if target has an active Rob Shield
+    if (target.rob_shields or 0) > 0:
+        target.rob_shields -= 1
+        await db.commit()
+        await message.reply(
+            f"🛡️ <b>HEIST BLOCKED!</b>\n\n"
+            f"{escape_html(target_name)} had an active <b>Rob Shield</b> and blocked your attempt!\n"
+            f"<i>(Remaining shields on target: {target.rob_shields})</i>",
+            parse_mode="HTML"
+        )
+        return
+
     # Execute rob logic
-    success = random.random() < 0.50 # 50% chance
+    from utils.winter import is_premium_user
+    is_vip = is_premium_user(robber)
+    success = True if is_vip else (random.random() < 0.50) # 100% success for VIP, 50% for regular users
     if success:
-        # Steal 15% to 35%, max 5000
+        # Steal 15% to 35%, max 5000 (VIP gets 100% boost = 2x amount, max 10000)
         percent = random.uniform(0.15, 0.35)
-        steal_amount = int(target.coins * percent)
-        if steal_amount > 5000:
-            steal_amount = 5000
+        steal_amount = min(int(target.coins * percent), 5000)
+        if is_vip:
+            steal_amount = min(steal_amount * 2, 10000)
+        steal_amount = min(steal_amount, target.coins)
 
         target.coins -= steal_amount
         robber.coins += steal_amount
         await db.commit()
-        await message.reply(f"🥷 <b>HEIST SUCCESSFUL!</b>\n\nYou sneaked in and stole <b>{steal_amount}</b> coins from {escape_html(target_name)}!", parse_mode="HTML")
+        boost_tag = " 👑 <b>(VIP 100% Boost!)</b>" if is_vip else ""
+        await message.reply(
+            f"🥷 <b>HEIST SUCCESSFUL!</b>{boost_tag}\n\n"
+            f"You sneaked in and stole <b>{steal_amount:,}</b> coins from {escape_html(target_name)}!",
+            parse_mode="HTML"
+        )
     else:
         # Fine 10%, max 5000
         fine_amount = int(robber.coins * 0.10)

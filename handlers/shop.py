@@ -16,6 +16,8 @@ from utils.settings import get_cover_media
 
 router = Router()
 
+ROB_SHIELD_PRICE = 1000
+
 THEMES = {
     "sakura": {"name": "Sakura Theme", "price": 50000, "emoji": "🌸", "description": "Beautiful pink sakura blossoms and pink frame accents."},
     "cosmic": {"name": "Cosmic Theme", "price": 75000, "emoji": "🌌", "description": "Starry space aesthetics with celestial frame accents."},
@@ -85,11 +87,13 @@ async def cmd_shop(event, db: AsyncSession):
     
     user = await get_or_create_user(db, user_id, user_uname, user_fname)
     unlocked = [t.strip().lower() for t in (user.unlocked_themes or "default").split(",")]
+    shields = user.rob_shields or 0
 
     text = (
-        "🎨 <b>AniVerse Custom Profile Themes</b>\n\n"
+        "🎨 <b>AniVerse Shop &amp; Profile Themes</b>\n\n"
         + format_blockquote(
-            "Give your trainer profile card a premium aesthetic makeover! Once purchased, you can apply themes using the <code>/settheme</code> command or from your profile.\n\n"
+            "Give your trainer profile card a premium aesthetic makeover or buy protection items!\n\n"
+            f"🛡️ <b>Rob Shield:</b> {ROB_SHIELD_PRICE:,} {config.CURRENCY_NAME} (Blocks 1 /rob or /steal) — <b>Owned: {shields}</b>\n\n"
             f"🌸 <b>Sakura Theme:</b> 50,000 {config.CURRENCY_NAME} (50k)\n"
             f"🌌 <b>Cosmic Theme:</b> 75,000 {config.CURRENCY_NAME} (75k)\n"
             f"{get_emoji('crown')} <b>Gold VIP Theme:</b> 100,000 {config.CURRENCY_NAME} (100k)\n"
@@ -103,6 +107,7 @@ async def cmd_shop(event, db: AsyncSession):
     is_group = message_obj.chat.type != "private"
 
     builder = InlineKeyboardBuilder()
+    builder.row(InlineKeyboardButton(text=f"🛡️ Buy Rob Shield (1k) — Owned: {shields}", callback_data="buy_rob_shield"))
     for key, info in THEMES.items():
         if key in unlocked:
             label = f"{info['emoji']} {info['name']} (Unlocked)"
@@ -154,6 +159,27 @@ async def cb_buy_theme(callback: CallbackQuery, db: AsyncSession):
     await db.commit()
 
     await callback.answer(f"{get_plain_emoji('party')} Unlocked & Applied {theme_info['name']} successfully!", show_alert=True)
+    await cmd_shop(callback, db)
+
+@router.callback_query(F.data == "buy_rob_shield")
+async def cb_buy_rob_shield(callback: CallbackQuery, db: AsyncSession):
+    user = await get_or_create_user(db, callback.from_user.id, callback.from_user.username, callback.from_user.first_name)
+    if user.coins < ROB_SHIELD_PRICE:
+        from utils.formatters import format_currency
+        await callback.answer(
+            f"{get_plain_emoji('error')} You need {format_currency(ROB_SHIELD_PRICE)}! Balance: {format_currency(user.coins)}",
+            show_alert=True
+        )
+        return
+
+    user.coins -= ROB_SHIELD_PRICE
+    user.rob_shields = (user.rob_shields or 0) + 1
+    await db.commit()
+
+    await callback.answer(
+        f"{get_plain_emoji('shield')} Purchased Rob Shield! You now have {user.rob_shields} active shield(s).",
+        show_alert=True
+    )
     await cmd_shop(callback, db)
 
 @router.callback_query(F.data == "close_menu")
