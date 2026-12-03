@@ -77,54 +77,85 @@ async def send_or_edit_shop(message_obj, cover_media: str, text: str, reply_mark
 
 @router.callback_query(F.data == "dm_shop")
 @router.message(Command("shop"))
-async def cmd_shop(event, db: AsyncSession):
-    import logging
+async def cmd_shop(event, db: AsyncSession, tab: str = "items", page: int = 1):
     is_callback = isinstance(event, CallbackQuery)
-    logging.getLogger(__name__).info(f"cmd_shop called! Event type: {type(event)}, User: {event.from_user.id}, Username: {event.from_user.username}")
     user_id = event.from_user.id
     user_fname = event.from_user.first_name
     user_uname = event.from_user.username
-    
+
     user = await get_or_create_user(db, user_id, user_uname, user_fname)
     unlocked = [t.strip().lower() for t in (user.unlocked_themes or "default").split(",")]
     shields = user.rob_shields or 0
 
-    text = (
-        "🎨 <b>AniVerse Shop &amp; Profile Themes</b>\n\n"
-        + format_blockquote(
-            "Give your trainer profile card a premium aesthetic makeover or buy protection items!\n\n"
-            f"🛡️ <b>Rob Shield:</b> {ROB_SHIELD_PRICE:,} {config.CURRENCY_NAME} (Blocks 1 /rob or /steal) — <b>Owned: {shields}</b>\n\n"
-            f"🌸 <b>Sakura Theme:</b> 50,000 {config.CURRENCY_NAME} (50k)\n"
-            f"🌌 <b>Cosmic Theme:</b> 75,000 {config.CURRENCY_NAME} (75k)\n"
-            f"{get_emoji('crown')} <b>Gold VIP Theme:</b> 100,000 {config.CURRENCY_NAME} (100k)\n"
-            f"🦇 <b>Dark Knight Theme:</b> 120,000 {config.CURRENCY_NAME} (120k)\n"
-            f"👾 <b>Neon Cyber Theme:</b> 150,000 {config.CURRENCY_NAME} (150k)\n"
-            f"🐦‍🔥 <b>Phoenix Theme:</b> 200,000 {config.CURRENCY_NAME} (200k)\n\n"
-            f"{config.CURRENCY_EMOJI} <b>Your {config.CURRENCY_NAME}:</b> {user.coins:,} {config.CURRENCY_NAME}"
-        )
-    )
     message_obj = event.message if is_callback else event
     is_group = message_obj.chat.type != "private"
 
     builder = InlineKeyboardBuilder()
-    builder.row(InlineKeyboardButton(text=f"🛡️ Buy Rob Shield (1k) — Owned: {shields}", callback_data="buy_rob_shield"))
-    for key, info in THEMES.items():
-        if key in unlocked:
-            label = f"{info['emoji']} {info['name']} (Unlocked)"
-            builder.row(InlineKeyboardButton(text=label, callback_data="noop"))
-        else:
-            label = f"{info['emoji']} Buy {info['name']} ({info['price']//1000}k)"
-            builder.row(InlineKeyboardButton(text=label, callback_data=f"buy_theme_{key}"))
 
+    # Category Tab Row
+    items_label = "• 🛡️ Items •" if tab == "items" else "🛡️ Items"
+    themes_label = "• 🎨 Themes •" if tab == "themes" else "🎨 Themes"
+    tab_row = [
+        InlineKeyboardButton(text=items_label, callback_data="shop_tab:items:1"),
+        InlineKeyboardButton(text=themes_label, callback_data="shop_tab:themes:1"),
+    ]
     from utils.winter import is_winter_event_active
     if is_winter_event_active(user_id=user_id):
-        builder.row(InlineKeyboardButton(text="❄️ Winter Event Shop (Snowflakes)", callback_data="winter_shop"))
+        tab_row.append(InlineKeyboardButton(text="❄️ Winter", callback_data="winter_shop"))
+    builder.row(*tab_row)
+
+    if tab == "themes":
+        theme_items = list(THEMES.items())
+        per_page = 3
+        total_pages = max(1, (len(theme_items) + per_page - 1) // per_page)
+        page = max(1, min(page, total_pages))
+        start_idx = (page - 1) * per_page
+        page_themes = theme_items[start_idx:start_idx + per_page]
+
+        lines = [
+            f"🎨 <b>AniVerse Profile Themes</b> (Page {page}/{total_pages})\n",
+            "Give your trainer profile card a custom look! Apply unlocked themes via <code>/settheme</code>.\n"
+        ]
+        for key, info in page_themes:
+            status = "✅ <i>Unlocked</i>" if key in unlocked else f"<b>{info['price']:,} {config.CURRENCY_NAME}</b>"
+            lines.append(f"{info['emoji']} <b>{info['name']}</b> — {status}\n<i>{info['description']}</i>")
+            if key in unlocked:
+                builder.row(InlineKeyboardButton(text=f"✅ {info['name']} (Unlocked)", callback_data="noop"))
+            else:
+                builder.row(InlineKeyboardButton(text=f"{info['emoji']} Buy {info['name']} ({info['price']//1000}k)", callback_data=f"buy_theme_{key}"))
+
+        lines.append(f"\n{config.CURRENCY_EMOJI} <b>Your {config.CURRENCY_NAME}:</b> {user.coins:,} {config.CURRENCY_NAME}")
+        text = lines[0] + "\n" + format_blockquote("\n".join(lines[1:]))
+
+        if total_pages > 1:
+            nav_row = []
+            if page > 1:
+                nav_row.append(InlineKeyboardButton(text="◀️ Prev", callback_data=f"shop_tab:themes:{page - 1}"))
+            nav_row.append(InlineKeyboardButton(text=f"📄 {page}/{total_pages}", callback_data="noop"))
+            if page < total_pages:
+                nav_row.append(InlineKeyboardButton(text="Next ▶️", callback_data=f"shop_tab:themes:{page + 1}"))
+            builder.row(*nav_row)
+    else:
+        text = (
+            "🛒 <b>AniVerse Item Shop</b>\n\n"
+            + format_blockquote(
+                "Protect your Gold from thieves or switch tabs above to browse profile themes!\n\n"
+                f"🛡️ <b>Rob Shield</b> — <b>{ROB_SHIELD_PRICE:,} {config.CURRENCY_NAME}</b>\n"
+                "<i>Automatically blocks 1 /rob or /steal attempt against you.</i>\n"
+                f"📦 <b>Owned Shields:</b> {shields}\n\n"
+                f"{config.CURRENCY_EMOJI} <b>Your {config.CURRENCY_NAME}:</b> {user.coins:,} {config.CURRENCY_NAME}"
+            )
+        )
+        builder.row(
+            InlineKeyboardButton(text="🛡️ Buy 1× Shield (1k)", callback_data="buy_rob_shield:1"),
+            InlineKeyboardButton(text="🛡️ Buy 5× Shields (5k)", callback_data="buy_rob_shield:5"),
+        )
 
     if is_group:
         builder.row(InlineKeyboardButton(text="🗑️ Close Shop", callback_data="close_menu"))
     else:
         builder.row(InlineKeyboardButton(text=f"{get_emoji('back')} Back to Hub Menu", callback_data="dm_home"))
-        
+
     kb = builder.as_markup()
     cover_media = get_cover_media("start")
     if is_callback:
@@ -132,6 +163,13 @@ async def cmd_shop(event, db: AsyncSession):
         await event.answer()
     else:
         await send_or_edit_shop(event, cover_media, text, kb, is_callback=False)
+
+@router.callback_query(F.data.startswith("shop_tab:"))
+async def cb_shop_tab(callback: CallbackQuery, db: AsyncSession):
+    parts = callback.data.split(":")
+    tab = parts[1] if len(parts) > 1 else "items"
+    page = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 1
+    await cmd_shop(callback, db, tab=tab, page=page)
 
 @router.callback_query(F.data.startswith("buy_theme_"))
 async def cb_buy_theme(callback: CallbackQuery, db: AsyncSession):
@@ -158,29 +196,39 @@ async def cb_buy_theme(callback: CallbackQuery, db: AsyncSession):
     user.selected_theme = theme_key
     await db.commit()
 
+    theme_keys = list(THEMES.keys())
+    page = (theme_keys.index(theme_key) // 3) + 1 if theme_key in theme_keys else 1
     await callback.answer(f"{get_plain_emoji('party')} Unlocked & Applied {theme_info['name']} successfully!", show_alert=True)
-    await cmd_shop(callback, db)
+    await cmd_shop(callback, db, tab="themes", page=page)
 
-@router.callback_query(F.data == "buy_rob_shield")
+@router.callback_query((F.data == "buy_rob_shield") | F.data.startswith("buy_rob_shield:"))
 async def cb_buy_rob_shield(callback: CallbackQuery, db: AsyncSession):
+    qty = 1
+    if ":" in callback.data:
+        try:
+            qty = max(1, int(callback.data.split(":")[1]))
+        except ValueError:
+            qty = 1
+    total_cost = ROB_SHIELD_PRICE * qty
+
     user = await get_or_create_user(db, callback.from_user.id, callback.from_user.username, callback.from_user.first_name)
-    if user.coins < ROB_SHIELD_PRICE:
+    if user.coins < total_cost:
         from utils.formatters import format_currency
         await callback.answer(
-            f"{get_plain_emoji('error')} You need {format_currency(ROB_SHIELD_PRICE)}! Balance: {format_currency(user.coins)}",
+            f"{get_plain_emoji('error')} You need {format_currency(total_cost)}! Balance: {format_currency(user.coins)}",
             show_alert=True
         )
         return
 
-    user.coins -= ROB_SHIELD_PRICE
-    user.rob_shields = (user.rob_shields or 0) + 1
+    user.coins -= total_cost
+    user.rob_shields = (user.rob_shields or 0) + qty
     await db.commit()
 
     await callback.answer(
-        f"{get_plain_emoji('shield')} Purchased Rob Shield! You now have {user.rob_shields} active shield(s).",
+        f"{get_plain_emoji('shield')} Purchased {qty}× Rob Shield! You now have {user.rob_shields} active shield(s).",
         show_alert=True
     )
-    await cmd_shop(callback, db)
+    await cmd_shop(callback, db, tab="items", page=1)
 
 @router.callback_query(F.data == "close_menu")
 async def cb_close_menu(callback: CallbackQuery):
