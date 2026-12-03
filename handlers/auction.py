@@ -2,6 +2,7 @@ from utils.emojis import get_emoji, get_plain_emoji
 import datetime
 import logging
 import asyncio
+import config
 from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
@@ -333,6 +334,7 @@ async def cmd_cancelauction(message: Message, db: AsyncSession):
         db.add(user_char)
     await db.commit()
 
+    await send_auction_settlement_channel_report(message.bot, auction, db, outcome="CANCELLED")
     await message.reply(f"{get_emoji('success')} Auction cancelled successfully! Your character has been returned to your harem.")
 
 @router.message(Command("auctions", "auc"))
@@ -425,6 +427,135 @@ async def cb_bid_quick(callback: CallbackQuery, db: AsyncSession):
     except Exception:
         pass
 
+def _format_user_handle(user: User | None, fallback_id: int | None = None) -> str:
+    if user and user.username:
+        return f"@{escape_html(user.username)}"
+    if user and user.first_name:
+        return escape_html(user.first_name)
+    if fallback_id:
+        return f"User {fallback_id}"
+    return "Unknown"
+
+
+def _calculate_seller_payout(seller_id: int, winning_bid: int) -> tuple[int, int, int]:
+    """Return (net_payout, tax_amount, tax_rate_pct). Owner (ADMIN_IDS[0]) pays 0% tax."""
+    if config.ADMIN_IDS and seller_id == config.ADMIN_IDS[0]:
+        return winning_bid, 0, 0
+    payout = int(winning_bid * 0.95)
+    return payout, winning_bid - payout, 5
+
+
+async def send_auction_settlement_channel_report(
+    bot,
+    auction: Auction,
+    db: AsyncSession,
+    outcome: str = "COMPLETED",
+) -> None:
+    """Send a single media settlement report to config.AUCTION_CHANNEL when an auction ends."""
+    channel = getattr(config, "AUCTION_CHANNEL", None)
+    if not channel:
+        return
+
+    outcome_key = outcome.upper()
+    headers = {
+        "COMPLETED": "🎉 <b>AUCTION COMPLETED &amp; SETTLED!</b> 🎉",
+        "UNSOLD": "🪙 <b>AUCTION ENDED — UNSOLD</b>",
+        "CANCELLED": "🚫 <b>AUCTION CANCELLED</b>",
+    }
+    header = headers.get(outcome_key, headers["CANCELLED"])
+
+    character = await db.get(Character, auction.character_id)
+    seller = await db.get(User, auction.seller_id)
+    buyer = await db.get(User, auction.highest_bidder_id) if auction.highest_bidder_id else None
+
+    char_name = escape_html(character.name) if character else f"Character #{auction.character_id}"
+    char_anime = f" ({escape_html(character.anime)})" if character and character.anime else ""
+    rarity_name = character.rarity if character else "Common"
+    r_emoji = get_rarity_emoji(rarity_name)
+
+    block1 = format_blockquote(
+        f"📌 <b>Auction ID:</b> #{auction.id:03d}\n"
+        f"🆔 <b>Character ID:</b> #{auction.character_id:03d} | 🎫 <b>Serial:</b> #{auction.user_character_id:05d}\n"
+        f"📛 <b>Character:</b> {char_name}{char_anime}\n"
+        f"💎 <b>Rarity:</b> {r_emoji} {escape_html(rarity_name)}"
+    )
+
+    seller_handle = _format_user_handle(seller, auction.seller_id)
+    if outcome_key == "COMPLETED" and auction.highest_bidder_id:
+        buyer_handle = _format_user_handle(buyer, auction.highest_bidder_id)
+        payout, tax_amount, tax_rate = _calculate_seller_payout(auction.seller_id, auction.current_bid)
+        tax_note = "0% tax — Owner" if tax_rate == 0 else f"{tax_rate}% tax: {tax_amount:,}"
+        block2 = format_blockquote(
+            f"👥 <b>Seller:</b> {seller_handle} (ID: <code>{auction.seller_id}</code>)\n"
+            f"👑 <b>Buyer / Winner:</b> {buyer_handle} (ID: <code>{auction.highest_bidder_id}</code>)\n"
+            f"💰 <b>Starting Price:</b> {auction.starting_price:,} coins\n"
+            f"🔨 <b>Winning Bid:</b> {auction.current_bid:,} coins\n"
+            f"💸 <b>Seller Net Payout:</b> {payout:,} coins ({tax_note})"
+        )
+    else:
+        block2 = format_blockquote(
+            f"👥 <b>Seller:</b> {seller_handle} (ID: <code>{auction.seller_id}</code>)\n"
+            f"👑 <b>Buyer / Winner:</b> None\n"
+            f"💰 <b>Starting Price:</b> {auction.starting_price:,} coins\n"
+            f"🔨 <b>Winning Bid:</b> 0 coins\n"
+            f"💸 <b>Seller Net Payout:</b> 0 coins"
+        )
+
+    bids_stmt = (
+        select(Bid)
+        .where(Bid.auction_id == auction.id)
+        .order_by(desc(Bid.amount), Bid.id)
+    )
+    bids = (await db.execute(bids_stmt)).scalars().all()
+    total_bids = len(bids)
+
+    rank_badges = {1: "🥇", 2: "🥈", 3: "🥉"}
+    bid_lines: list[str] = []
+    for idx, bid in enumerate(bids, start=1):
+        bidder = await db.get(User, bid.bidder_id)
+        b_handle = _format_user_handle(bidder, bid.bidder_id)
+        badge = rank_badges.get(idx, "🔹")
+        ts = bid.placed_at.strftime("%H:%M:%S") if bid.placed_at else "--:--:--"
+        bid_lines.append(f"{badge} #{idx} {b_handle}: {bid.amount:,} coins ({ts})")
+
+    channel_label = channel if isinstance(channel, str) and channel.startswith("@") else "@aniverseauctions"
+    footer = f"📢 <b>Official Channel:</b> {escape_html(channel_label)}"
+    bid_label = "bid" if total_bids == 1 else "bids"
+
+    def _assemble_caption(lines: list[str], extra_count: int = 0) -> str:
+        if total_bids == 0:
+            history_body = "<i>No bids placed.</i>"
+        else:
+            shown = list(lines)
+            if extra_count > 0:
+                shown.append(f"└ ... and {extra_count} more bids")
+            history_body = "\n".join(shown)
+        block3 = format_blockquote(f"📜 <b>BID HISTORY ({total_bids} {bid_label}):</b>\n{history_body}")
+        return f"{header}\n───────────────\n{block1}\n{block2}\n{block3}\n{footer}"
+
+    caption = _assemble_caption(bid_lines)
+    if len(caption) > 980 and total_bids > 0:
+        cap = min(6, total_bids)
+        while cap >= 1:
+            candidate = _assemble_caption(bid_lines[:cap], total_bids - cap)
+            caption = candidate
+            if len(caption) <= 980:
+                break
+            cap -= 1
+
+    media = character.image_url if character and character.image_url else get_cover_media("start")
+    for sender in (bot.send_photo, bot.send_video, bot.send_animation):
+        try:
+            await sender(channel, media, caption=caption, parse_mode="HTML")
+            return
+        except Exception:
+            continue
+    try:
+        await bot.send_message(channel, caption, parse_mode="HTML")
+    except Exception as exc:
+        logger.warning(f"Failed to send auction settlement report for #{auction.id} to {channel}: {exc}")
+
+
 async def process_auctions_tick(bot):
     from database.database import AsyncSessionLocal
     async with AsyncSessionLocal() as db:
@@ -456,11 +587,12 @@ async def process_auctions_tick(bot):
                         user_char = UserCharacter(user_id=active.highest_bidder_id, character_id=active.character_id, nickname=nickname)
                         db.add(user_char)
                     
-                    # Pay seller (5% tax)
-                    payout = int(active.current_bid * 0.95)
+                    # Pay seller (0% tax for ADMIN_IDS[0], 5% tax otherwise)
+                    payout, _, tax_rate = _calculate_seller_payout(active.seller_id, active.current_bid)
                     seller.coins += payout
                     await db.commit()
-                    
+
+                    tax_label = "0% tax — Owner" if tax_rate == 0 else "5% tax deducted"
                     # Notify
                     win_card = (
                         f"{get_emoji('party')} <b>Auction Won!</b> {get_emoji('party')}\n"
@@ -469,7 +601,7 @@ async def process_auctions_tick(bot):
                             f"{get_emoji('crown')} <b>{escape_html(bidder.first_name)}</b> won!\n"
                             f"🙇 <b>{escape_html(character.name)}</b> added to collection\n"
                             f"{get_emoji('coin')} Paid: <b>{active.current_bid:,} coins</b>\n"
-                            f"{get_emoji('coin')} Seller <b>{escape_html(seller.first_name)}</b> received <b>{payout:,} coins</b> (5% tax deducted)\n"
+                            f"{get_emoji('coin')} Seller <b>{escape_html(seller.first_name)}</b> received <b>{payout:,} coins</b> ({tax_label})\n"
                             f"{get_emoji('party')} Congratulations!"
                         )
                     )
@@ -477,11 +609,11 @@ async def process_auctions_tick(bot):
                         await bot.send_message(active.chat_id, win_card, parse_mode="HTML")
                     except Exception:
                         pass
+                    await send_auction_settlement_channel_report(bot, active, db, outcome="COMPLETED")
                 else:
-                    # Cancelled (0 bids)
-                    active.status = "cancelled"
+                    # Unsold (0 bids)
+                    active.status = "unsold"
                     
-                    # Return character to seller
                     # Return character to seller
                     user_char = await db.get(UserCharacter, active.user_character_id)
                     if user_char:
@@ -504,6 +636,7 @@ async def process_auctions_tick(bot):
                         await bot.send_message(active.chat_id, cancel_card, parse_mode="HTML")
                     except Exception:
                         pass
+                    await send_auction_settlement_channel_report(bot, active, db, outcome="UNSOLD")
                 
         # 2. Start next pending auction if no active exists
         stmt = select(Auction).where(Auction.status == "active")
