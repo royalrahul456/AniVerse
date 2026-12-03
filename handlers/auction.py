@@ -18,6 +18,49 @@ from handlers.admin import is_owner
 router = Router()
 logger = logging.getLogger(__name__)
 
+
+async def ensure_auction_channel_member(event: Message | CallbackQuery) -> bool:
+    """Ensure the user (auctioneer or bidder) has joined config.AUCTION_CHANNEL."""
+    channel = getattr(config, "AUCTION_CHANNEL", None)
+    if not channel or not event.from_user:
+        return True
+
+    user_id = event.from_user.id
+    try:
+        member = await event.bot.get_chat_member(channel, user_id)
+        if member.status in ("member", "administrator", "creator"):
+            return True
+    except Exception as exc:
+        logger.warning(f"Auction channel membership check failed for {user_id} in {channel}: {exc}")
+        return True
+
+    channel_link = getattr(config, "AUCTION_CHANNEL_LINK", "https://t.me/aniverseauctions")
+    channel_label = channel if isinstance(channel, str) and channel.startswith("@") else "@aniverseauctions"
+    text = (
+        f"{get_emoji('warning')} <b>Auction Channel Required!</b>\n\n"
+        f"You must join <b>{escape_html(channel_label)}</b> to create auctions or place bids."
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📢 Join Auction Channel", url=channel_link)]
+    ])
+
+    if isinstance(event, CallbackQuery):
+        try:
+            await event.answer(f"Please join {channel_label} first!", show_alert=True)
+        except Exception:
+            pass
+        if event.message:
+            try:
+                await event.message.reply(text, reply_markup=kb, parse_mode="HTML")
+            except Exception:
+                pass
+    else:
+        try:
+            await event.reply(text, reply_markup=kb, parse_mode="HTML")
+        except Exception:
+            pass
+    return False
+
 async def build_active_auction_card(auction: Auction, db: AsyncSession) -> str:
     character = await db.get(Character, auction.character_id)
     seller = await db.get(User, auction.seller_id)
@@ -96,6 +139,9 @@ async def cmd_auction(message: Message, db: AsyncSession):
 
     char_search = " ".join(parts[1:-1])
     price_str = parts[-1]
+
+    if not await ensure_auction_channel_member(message):
+        return
 
     if not price_str.isdigit():
         await message.reply(f"{get_emoji('error')} Starting price must be a positive number!", parse_mode="HTML")
@@ -242,6 +288,9 @@ async def cmd_bid(message: Message, db: AsyncSession):
     auction_id = int(parts[1])
     amount = int(parts[2])
 
+    if not await ensure_auction_channel_member(message):
+        return
+
     user_id = message.from_user.id
     user = await get_or_create_user(db, user_id, message.from_user.username, message.from_user.first_name)
 
@@ -375,6 +424,9 @@ async def cmd_auctions(message: Message, db: AsyncSession):
 
 @router.callback_query(F.data.startswith("bid_quick_"))
 async def cb_bid_quick(callback: CallbackQuery, db: AsyncSession):
+    if not await ensure_auction_channel_member(callback):
+        return
+
     parts = callback.data.split("_")
     auction_id = int(parts[2])
     increment = int(parts[3])
