@@ -31,6 +31,10 @@ THEMES = {
 }
 
 async def send_or_edit_shop(message_obj, cover_media: str, text: str, reply_markup, is_callback: bool, prefer_edit_media: bool = False):
+    import logging
+    _log = logging.getLogger(__name__)
+    cover_media = cover_media.strip() if isinstance(cover_media, str) else cover_media
+
     if is_callback:
         if prefer_edit_media and cover_media:
             for media_cls in (InputMediaPhoto, InputMediaVideo, InputMediaAnimation):
@@ -40,8 +44,29 @@ async def send_or_edit_shop(message_obj, cover_media: str, text: str, reply_mark
                 except TelegramBadRequest as e:
                     if "not modified" in str(e).lower():
                         return
+                    _log.debug(f"VIP shop edit_media ({media_cls.__name__}) failed: {e}")
+                except Exception as e:
+                    _log.debug(f"VIP shop edit_media ({media_cls.__name__}) error: {e}")
+                    continue
+
+            # If edit_media couldn't switch media (e.g. text->media or incompatible media type),
+            # send a fresh media message attached to the original command so the new photo/video always shows!
+            reply_target = getattr(message_obj, "reply_to_message", None) or message_obj
+            sent = False
+            for send_fn in (reply_target.reply_photo, reply_target.reply_video, reply_target.reply_animation):
+                try:
+                    await send_fn(cover_media, caption=text, parse_mode="HTML", reply_markup=reply_markup)
+                    sent = True
+                    break
                 except Exception:
                     continue
+            if sent:
+                try:
+                    await message_obj.delete()
+                except Exception:
+                    pass
+                return
+
         if getattr(message_obj, "photo", None) or getattr(message_obj, "video", None) or getattr(message_obj, "animation", None) or getattr(message_obj, "caption", None):
             try:
                 await message_obj.edit_caption(caption=text, reply_markup=reply_markup, parse_mode="HTML")
