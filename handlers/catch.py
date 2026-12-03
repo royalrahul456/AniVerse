@@ -111,7 +111,7 @@ async def spawn_character(chat_id: int, db: AsyncSession, bot, custom_rarity: st
     )
 
     hint_kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="💡 Hint (5,000 Gold)", callback_data=f"spawn_hint:{chat_id}:{character.id}")]
+        [InlineKeyboardButton(text="💡 Hint (5k Gold | Free VIP)", callback_data=f"spawn_hint:{chat_id}:{character.id}")]
     ])
 
     msg = None
@@ -430,16 +430,8 @@ async def cb_spawn_hint(callback: CallbackQuery, db: AsyncSession):
             )
             return
 
-        hint_text = generate_vowel_hint(character.name) or character.name
+        full_name = character.name
         user_id = callback.from_user.id
-
-        buyers = spawn_hint_buyers.setdefault(spawn.id, set())
-        if user_id in buyers:
-            await callback.answer(
-                f"{get_plain_emoji('hint')} Hint (Already Unlocked):\n{hint_text}",
-                show_alert=True
-            )
-            return
 
         user = await get_or_create_user(
             db,
@@ -447,6 +439,23 @@ async def cb_spawn_hint(callback: CallbackQuery, db: AsyncSession):
             callback.from_user.username or "",
             callback.from_user.first_name or ""
         )
+
+        from utils.winter import is_premium_user
+        if is_premium_user(user):
+            await callback.answer(
+                f"{get_plain_emoji('hint')} Name: {full_name}\n\n"
+                f"{get_plain_emoji('crown')} Free (VIP / Staff Perk)",
+                show_alert=True
+            )
+            return
+
+        buyers = spawn_hint_buyers.setdefault(spawn.id, set())
+        if user_id in buyers:
+            await callback.answer(
+                f"{get_plain_emoji('hint')} Name: {full_name}\n(Already Unlocked)",
+                show_alert=True
+            )
+            return
 
         if user.coins < SPAWN_HINT_COST:
             await callback.answer(
@@ -461,7 +470,7 @@ async def cb_spawn_hint(callback: CallbackQuery, db: AsyncSession):
         buyers.add(user_id)
 
         await callback.answer(
-            f"{get_plain_emoji('hint')} Hint: {hint_text}\n\n"
+            f"{get_plain_emoji('hint')} Name: {full_name}\n\n"
             f"{get_plain_emoji('coin')} Charged: {SPAWN_HINT_COST:,} Gold\n"
             f"Remaining: {user.coins:,} Gold",
             show_alert=True
@@ -606,12 +615,15 @@ async def cmd_catch(message: Message, db: AsyncSession, bot):
         user = await get_or_create_user(db, user_id,
             message.from_user.username if message.from_user else "",
             message.from_user.first_name if message.from_user else "")
+        from utils.winter import award_snowflakes, get_or_create_winter_progress, is_winter_event_active, sync_daily_quest_date, is_premium_user
+        is_vip = is_premium_user(user)
         coins_won = random.randint(config.CATCH_REWARD_MIN, config.CATCH_REWARD_MAX)
+        if is_vip:
+            coins_won *= 2
         user.coins += coins_won
         user.total_catches += 1
 
         snow_line = ""
-        from utils.winter import award_snowflakes, get_or_create_winter_progress, is_winter_event_active, sync_daily_quest_date
         if is_winter_event_active(user_id=user_id):
             user.winter_catches = (user.winter_catches or 0) + 1
             base_snow = random.randint(config.SNOWFLAKE_CATCH_MIN, config.SNOWFLAKE_CATCH_MAX)
@@ -642,7 +654,7 @@ async def cmd_catch(message: Message, db: AsyncSession, bot):
                 f"🎦 <b>ANIME:</b> {escape_html(character.anime)}\n"
                 f"{r_emoji} <b>RARITY:</b> {character.rarity}\n"
                 f"⏱️ <b>TIME:</b> {seconds_taken}s\n"
-                f"{get_emoji('coin')} <b>+{coins_won} {config.CURRENCY_EMOJI}</b> earned!"
+                f"{get_emoji('coin')} <b>+{coins_won} {config.CURRENCY_EMOJI}</b> earned!{' (2× VIP)' if is_vip else ''}"
                 f"{snow_line}"
             )
         )
@@ -932,7 +944,9 @@ async def group_message_monitor(message: Message, db: AsyncSession, bot):
                 first_name = message.from_user.first_name or "Trainer"
 
                 user = await get_or_create_user(db, user_id, username, first_name)
-                reward = game["reward"]
+                from utils.winter import is_premium_user
+                is_vip = is_premium_user(user)
+                reward = game["reward"] * 2 if is_vip else game["reward"]
                 user.coins += reward
                 await db.commit()
 
@@ -940,7 +954,7 @@ async def group_message_monitor(message: Message, db: AsyncSession, bot):
                 ans_text = (
                     f"{get_emoji('party')} <b>Correct! {trainer_name} guessed it!</b>\n"
                     f"💡 Answer: <b>{escape_html(game['character_name'])}</b>\n"
-                    f"{get_emoji('coin')} <b>+{reward}</b> coins added!"
+                    f"{get_emoji('coin')} <b>+{reward}</b> coins added!{' (2× VIP)' if is_vip else ''}"
                 )
                 ans_msg = await message.reply(ans_text, parse_mode="HTML")
                 schedule_message_deletion(bot, chat_id, ans_msg.message_id, 120)

@@ -1938,6 +1938,8 @@ async def cmd_vipplan(message: Message, db: AsyncSession):
         + format_blockquote(
             "🌟 <b>VIP EXCLUSIVE PERKS:</b>\n"
             "• 🎬 <b>Daily /vipclaim:</b> Guaranteed <b>Amv</b> or <b>Expensive</b> character drop (50/50 chance)!\n"
+            "• 🪙 <b>2× Catch Coins:</b> Double Gold earned from catching & guessing characters\n"
+            "• 💡 <b>Free Spawn Hints:</b> Reveal complete character names for free on wild spawns\n"
             "• 🪙 <b>Daily Bonus Gold:</b> +1,000 to +2,500 Gold every /vipclaim\n"
             "• 👑 <b>VIP Trainer Badge:</b> Displayed on your profile card & rank\n"
             "• 🎒 <b>Double Daily Claims:</b> Claim both /claim AND /vipclaim daily\n"
