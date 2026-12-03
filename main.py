@@ -163,6 +163,40 @@ class CommandPrefixMiddleware:
                     object.__setattr__(event, "caption", new_caption)
         return await handler(event, data)
 
+class CommandOwnerMiddleware:
+    """Ensures inline buttons on command replies can only be pressed by the user who ran the command,
+    while allowing intentionally shared/multiplayer buttons (spawns, duels, trades, auctions, etc.)."""
+    PUBLIC_OR_MULTIPLAYER_PREFIXES = (
+        "spawn_hint:",
+        "ng_hint:",
+        "ng_stop:",
+        "xo_",
+        "t_a:",
+        "trade_",
+        "bid_",
+        "auc_",
+        "who_has_",
+        "noop",
+    )
+
+    async def __call__(self, handler, event, data):
+        from aiogram.types import CallbackQuery
+        if isinstance(event, CallbackQuery) and event.message:
+            cb_data = event.data or ""
+            if not any(cb_data.startswith(p) for p in self.PUBLIC_OR_MULTIPLAYER_PREFIXES):
+                reply_msg = getattr(event.message, "reply_to_message", None)
+                if reply_msg and reply_msg.from_user and not reply_msg.from_user.is_bot:
+                    if event.from_user and event.from_user.id != reply_msg.from_user.id:
+                        try:
+                            await event.answer(
+                                "❌ Only the user who ran this command can use these buttons!",
+                                show_alert=True
+                            )
+                        except Exception:
+                            pass
+                        return
+        return await handler(event, data)
+
 class DbSessionMiddleware:
     async def __call__(self, handler, event, data):
         from aiogram.types import Message, CallbackQuery
@@ -394,12 +428,14 @@ async def main():
     except Exception as e:
         logger.error(f"Failed to pre-populate custom rarities: {e}")
 
-    # Load centralized bot emojis
+    # Load centralized bot emojis & cover media
     from utils.emojis import load_emojis
+    from utils.settings import load_cover_media_from_db
     try:
         async with AsyncSessionLocal() as session:
             await load_emojis(session)
-        logger.info("Loaded custom bot emojis into cache.")
+            await load_cover_media_from_db(session)
+        logger.info("Loaded custom bot emojis and cover media into cache.")
     except Exception as e:
         logger.error(f"Failed to load custom bot emojis (falling back to unicode defaults): {e}")
 
@@ -514,6 +550,7 @@ async def main():
     dp.message.middleware(join_middleware)
     dp.callback_query.middleware(db_middleware)
     dp.callback_query.middleware(join_middleware)
+    dp.callback_query.middleware(CommandOwnerMiddleware())
     
     dp.include_router(start.router)
     dp.include_router(admin.router)

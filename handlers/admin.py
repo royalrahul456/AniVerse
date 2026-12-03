@@ -12,7 +12,7 @@ from sqlalchemy import select, func, delete, update
 import config
 from database.models import User, Character, UserCharacter, GroupSettings, RarityType, BotAdmin
 from utils.formatters import format_blockquote, get_rarity_emoji, escape_html, get_clean_name, RARITY_CACHE
-from utils.settings import set_cover_media, get_cover_media
+from utils.settings import set_cover_media, get_cover_media, save_cover_media_db
 from keyboards.inline import get_back_to_hub_keyboard
 from handlers.start import get_or_create_user
 
@@ -71,7 +71,7 @@ is_admin_or_owner = is_admin
 class SetCoverStates(StatesGroup):
     waiting_for_media = State()
 @router.message(Command("setcover"))
-async def cmd_setcover(message: Message, state: FSMContext):
+async def cmd_setcover(message: Message, state: FSMContext, db: AsyncSession):
     if not is_owner(message):
         await message.reply(f"{get_emoji('no_entry')} Only bot owners can configure cover media!")
         return
@@ -104,7 +104,7 @@ async def cmd_setcover(message: Message, state: FSMContext):
                         media_value = p
                         break
             if media_value:
-                set_cover_media(category, media_value)
+                await save_cover_media_db(db, category, media_value)
                 await message.reply(f"{get_emoji('success')} <b>{category.upper()}</b> cover updated successfully!", parse_mode="HTML")
                 return
 
@@ -145,7 +145,7 @@ async def process_setcover_category(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
 
 @router.message(SetCoverStates.waiting_for_media)
-async def process_setcover_media(message: Message, state: FSMContext):
+async def process_setcover_media(message: Message, state: FSMContext, db: AsyncSession):
     if message.text and message.text == "/cancel":
         await state.clear()
         await message.reply(f"{get_emoji('error')} Cover configuration cancelled.")
@@ -168,7 +168,7 @@ async def process_setcover_media(message: Message, state: FSMContext):
     data = await state.get_data()
     category = data["setcover_category"]
 
-    set_cover_media(category, media_value)
+    await save_cover_media_db(db, category, media_value)
     await state.clear()
 
     card = (
