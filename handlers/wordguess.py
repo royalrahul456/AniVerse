@@ -1,8 +1,11 @@
+import io
+import os
 import random
 from typing import Dict, List, Tuple
+from PIL import Image, ImageDraw, ImageFont
 from aiogram import Router, F
 from aiogram.filters import BaseFilter, Command
-from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, BufferedInputFile, InputMediaPhoto
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -175,27 +178,101 @@ def evaluate_wordguess(guess: str, target: str) -> str:
     return "".join(result)
 
 
+def _load_board_font(size: int) -> ImageFont.ImageFont:
+    font_candidates = [
+        "arialbd.ttf",
+        "arial.ttf",
+        "DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        "C:/Windows/Fonts/arialbd.ttf",
+        "C:/Windows/Fonts/segoeui.ttf",
+    ]
+    for path in font_candidates:
+        try:
+            return ImageFont.truetype(path, size=size)
+        except Exception:
+            continue
+    try:
+        return ImageFont.load_default(size=size)
+    except Exception:
+        return ImageFont.load_default()
+
+
+def render_wordguess_image(guesses: List[Tuple[str, str]], length: int) -> bytes:
+    """Renders the WordGuess board as a crisp PNG with soft circular letter badges."""
+    scale = 2  # 2x supersampling for razor-sharp circles & text
+    visible = guesses[-8:] if guesses else []
+    rows_count = max(1, len(visible))
+
+    circle_d = 66 * scale
+    gap_x = 12 * scale
+    gap_y = 12 * scale
+    pad_x = 24 * scale
+    pad_y = 22 * scale
+
+    width = pad_x * 2 + length * circle_d + (length - 1) * gap_x
+    height = pad_y * 2 + rows_count * circle_d + (rows_count - 1) * gap_y
+
+    img = Image.new("RGB", (width, height), (255, 255, 255))
+    draw = ImageDraw.Draw(img)
+    font = _load_board_font(34 * scale)
+
+    # Colors matching soft circular Wordle style
+    color_map = {
+        "🟩": ((230, 244, 234), (30, 142, 62)),   # Soft green bg, rich green letter
+        "🟨": ((254, 247, 224), (227, 116, 0)),   # Soft yellow bg, rich amber letter
+        "⬛": ((252, 232, 230), (197, 34, 31)),   # Soft rose/red bg, crisp red letter
+    }
+
+    if not visible:
+        # Starter empty row
+        y = pad_y
+        for c in range(length):
+            x = pad_x + c * (circle_d + gap_x)
+            draw.ellipse([x, y, x + circle_d, y + circle_d], fill=(241, 243, 244), outline=(218, 220, 224), width=2 * scale)
+            bbox = draw.textbbox((0, 0), "?", font=font)
+            tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+            tx = x + (circle_d - tw) / 2 - bbox[0]
+            ty = y + (circle_d - th) / 2 - bbox[1]
+            draw.text((tx, ty), "?", font=font, fill=(154, 160, 166))
+    else:
+        for r_idx, (word, tiles) in enumerate(visible):
+            y = pad_y + r_idx * (circle_d + gap_y)
+            for c_idx in range(length):
+                x = pad_x + c_idx * (circle_d + gap_x)
+                tile = tiles[c_idx] if c_idx < len(tiles) else "⬛"
+                ch = word[c_idx] if c_idx < len(word) else "?"
+                bg_col, fg_col = color_map.get(tile, ((252, 232, 230), (197, 34, 31)))
+
+                draw.ellipse([x, y, x + circle_d, y + circle_d], fill=bg_col)
+                bbox = draw.textbbox((0, 0), ch, font=font)
+                tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+                tx = x + (circle_d - tw) / 2 - bbox[0]
+                ty = y + (circle_d - th) / 2 - bbox[1]
+                draw.text((tx, ty), ch, font=font, fill=fg_col)
+
+    final_img = img.resize((width // scale, height // scale), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    final_img.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
+
+
 def format_wordguess_board(game: dict) -> str:
     length = game["length"]
     guesses = game["guesses"]
     attempts = len(guesses)
-
-    # Show last 10 guesses so board never overflows Telegram limits on unlimited attempts
-    visible = guesses[-10:]
-    rows = []
-    if len(guesses) > 10:
-        rows.append(f"<i>...showing last 10 of {attempts} attempts...</i>")
-    for g, tiles in visible:
-        spaced = " ".join(list(g))
-        rows.append(f"{tiles}  <code>{spaced}</code>")
-
-    board_text = "\n".join(rows) if rows else f"<i>Type any {length}-letter word in chat to guess!</i>"
     dead_letters = " ".join(sorted(game["dead"])) if game["dead"] else "None"
 
+    hint_line = (
+        f"<i>Showing last 8 of {attempts} attempts</i>\n"
+        if attempts > 8
+        else f"<i>Type any {length}-letter word in chat to guess!</i>\n"
+    )
     return (
         f"🧩 <b>WORDGUESS ({length} LETTERS)</b>\n\n"
         + format_blockquote(
-            f"{board_text}\n\n"
+            f"{hint_line}"
             f"🔢 <b>Attempts:</b> {attempts} (Unlimited)\n"
             f"⬛ <b>Eliminated:</b> <code>{dead_letters}</code>\n"
             f"🪙 <b>Reward:</b> {game['reward']:,} Gold (2× for VIP)"
@@ -236,8 +313,29 @@ def get_finished_keyboard(length: int) -> InlineKeyboardMarkup:
     ])
 
 
+async def send_wordguess_photo(event, img_bytes: bytes, caption: str, kb: InlineKeyboardMarkup, is_callback: bool):
+    photo_file = BufferedInputFile(img_bytes, filename="wordguess.png")
+    if is_callback:
+        msg = event.message
+        if getattr(msg, "photo", None):
+            try:
+                await msg.edit_media(InputMediaPhoto(media=photo_file, caption=caption, parse_mode="HTML"), reply_markup=kb)
+                return
+            except Exception:
+                pass
+        reply_target = getattr(msg, "reply_to_message", None) or msg
+        await reply_target.reply_photo(photo_file, caption=caption, parse_mode="HTML", reply_markup=kb)
+        try:
+            await msg.delete()
+        except Exception:
+            pass
+    else:
+        await event.reply_photo(photo_file, caption=caption, parse_mode="HTML", reply_markup=kb)
+
+
 async def start_wordguess_round(event, length: int):
-    chat_id = event.chat.id if isinstance(event, Message) else event.message.chat.id
+    is_callback = isinstance(event, CallbackQuery)
+    chat_id = event.message.chat.id if is_callback else event.chat.id
     user_id = event.from_user.id
     word = random.choice(WORDS_BY_LENGTH[length])
     game = {
@@ -248,14 +346,13 @@ async def start_wordguess_round(event, length: int):
         "reward": REWARDS_BY_LENGTH[length],
     }
     active_wordguess_games[(chat_id, user_id)] = game
-    text = format_wordguess_board(game)
+    caption = format_wordguess_board(game)
     kb = get_active_game_keyboard(length)
+    img_bytes = render_wordguess_image(game["guesses"], length)
 
-    if isinstance(event, CallbackQuery):
-        await event.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
+    await send_wordguess_photo(event, img_bytes, caption, kb, is_callback=is_callback)
+    if is_callback:
         await event.answer(f"Started {length}-letter WordGuess!")
-    else:
-        await event.reply(text, parse_mode="HTML", reply_markup=kb)
 
 
 @router.callback_query(F.data == "game_wordguess")
@@ -281,7 +378,16 @@ async def cmd_wordguess(event):
     )
     kb = get_mode_keyboard()
     if isinstance(event, CallbackQuery):
-        await event.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
+        msg = event.message
+        if getattr(msg, "photo", None):
+            reply_target = getattr(msg, "reply_to_message", None) or msg
+            await reply_target.reply(text, parse_mode="HTML", reply_markup=kb)
+            try:
+                await msg.delete()
+            except Exception:
+                pass
+        else:
+            await msg.edit_text(text, parse_mode="HTML", reply_markup=kb)
         await event.answer()
     else:
         await event.reply(text, parse_mode="HTML", reply_markup=kb)
@@ -313,7 +419,11 @@ async def cb_wordguess_stop(callback: CallbackQuery):
             f"Attempts made: <b>{len(game['guesses'])}</b>"
         )
     )
-    await callback.message.edit_text(text, parse_mode="HTML", reply_markup=get_finished_keyboard(game["length"]))
+    kb = get_finished_keyboard(game["length"])
+    if getattr(callback.message, "photo", None):
+        await callback.message.edit_caption(caption=text, parse_mode="HTML", reply_markup=kb)
+    else:
+        await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
     await callback.answer("Game ended!")
 
 
@@ -364,15 +474,16 @@ async def handle_wordguess_input(message: Message, db: AsyncSession):
         win_text = (
             f"{get_emoji('party')} <b>WORD SOLVED!</b>\n\n"
             + format_blockquote(
-                f"{tiles}  <code>{' '.join(list(guess))}</code>\n\n"
                 f"🏆 <b>Word:</b> <b>{target}</b>\n"
                 f"🔢 <b>Attempts:</b> {attempts}\n"
                 f"{get_emoji('coin')} <b>+{reward:,} Gold</b> earned!{' (2× VIP)' if is_vip else ''}\n"
                 f"💳 <b>Balance:</b> {user.coins:,} Gold"
             )
         )
-        await message.reply(win_text, parse_mode="HTML", reply_markup=get_finished_keyboard(game["length"]))
+        img_bytes = render_wordguess_image(game["guesses"], game["length"])
+        await send_wordguess_photo(message, img_bytes, win_text, get_finished_keyboard(game["length"]), is_callback=False)
         return
 
     board = format_wordguess_board(game)
-    await message.reply(board, parse_mode="HTML", reply_markup=get_active_game_keyboard(game["length"]))
+    img_bytes = render_wordguess_image(game["guesses"], game["length"])
+    await send_wordguess_photo(message, img_bytes, board, get_active_game_keyboard(game["length"]), is_callback=False)
