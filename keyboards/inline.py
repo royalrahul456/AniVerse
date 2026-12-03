@@ -37,7 +37,8 @@ def get_games_keyboard() -> InlineKeyboardMarkup:
         InlineKeyboardButton(text=f"{get_emoji('bomb')} Mines", callback_data="game_mines")
     )
     builder.row(
-        InlineKeyboardButton(text="🧩 Word Scramble", callback_data="game_scramble")
+        InlineKeyboardButton(text="🧩 Word Scramble", callback_data="game_scramble"),
+        InlineKeyboardButton(text="🔤 WordGuess (3/4/5)", callback_data="game_wordguess")
     )
     builder.row(InlineKeyboardButton(text=f"{get_emoji('back')} Back to Hub Menu", callback_data="dm_home"))
     return builder.as_markup()
@@ -133,13 +134,28 @@ def get_back_to_hub_keyboard() -> InlineKeyboardMarkup:
 def get_profile_keyboard(user_id: int = None, is_group: bool = False, bot_username: str = None) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     harem_cb = f"dm_bag_{user_id}_All_1_anime" if user_id else "dm_bag_All_1"
+    ach_cb = f"achievements_view_{user_id}" if user_id else "achievements_view"
     builder.row(
         InlineKeyboardButton(text="🎨 Themes", callback_data=f"cb_themes_menu_{user_id}" if user_id else "cb_themes_menu"),
         InlineKeyboardButton(text="🎒 Harem", callback_data=harem_cb)
     )
     builder.row(
+        InlineKeyboardButton(text="🎖️ Achievements", callback_data=ach_cb),
         InlineKeyboardButton(text="🏠 Hub Menu", callback_data="dm_home")
     )
+    return builder.as_markup()
+
+
+def get_achievements_keyboard(user_id: int, is_group: bool = False) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        InlineKeyboardButton(text="👤 Profile", callback_data=f"profile_view_{user_id}"),
+        InlineKeyboardButton(text="🎒 Harem", callback_data=f"dm_bag_{user_id}_All_1_anime")
+    )
+    if is_group:
+        builder.row(InlineKeyboardButton(text="🗑️ Close", callback_data="close_menu"))
+    else:
+        builder.row(InlineKeyboardButton(text="🏠 Hub Menu", callback_data="dm_home"))
     return builder.as_markup()
 def get_leaderboard_keyboard(current_category: str) -> InlineKeyboardMarkup:
     import config

@@ -16,7 +16,7 @@ from sqlalchemy import select, delete, func
 import config
 from database.database import init_db, AsyncSessionLocal
 from database.models import Character, RarityType, UserDailyLimit, BotAdmin, GroupSettings, User
-from handlers import start, profile, catch, shop, games, trade, admin, xo, inline_query, redeem, auction, social, winter_event
+from handlers import start, profile, catch, shop, games, trade, admin, xo, inline_query, redeem, auction, social, winter_event, wordguess
 
 if sys.platform == "win32":
     try:
@@ -495,6 +495,7 @@ async def main():
         BotCommand(command="dart", description="🎯 Play animated dart throw (2x daily)"),
         BotCommand(command="trivia", description="🧠 Play anime quiz trivia"),
         BotCommand(command="scramble", description="🧩 Play word scramble puzzle"),
+        BotCommand(command="wordguess", description="🔤 Play 3/4/5-letter WordGuess (Unlimited)"),
         BotCommand(command="nameguess", description="💡 Start manual character guessing game"),
         BotCommand(command="togglenameguess", description="🔁 Toggle auto-guessing (Bot Admin)"),
         BotCommand(command="pay", description="💸 Pay coins to another trainer"),
@@ -557,6 +558,7 @@ async def main():
     dp.include_router(start.router)
     dp.include_router(admin.router)
     dp.include_router(profile.router)
+    dp.include_router(wordguess.router)
     dp.include_router(catch.router)
     dp.include_router(shop.router)
     dp.include_router(games.router)
