@@ -680,6 +680,26 @@ async def main():
     # Start consolidated Health & API Web Server
     await start_health_server()
 
+    # Keep-alive self-ping for Render Free Tier (prevents 15-min idle sleep / 503)
+    async def keep_alive_loop():
+        import aiohttp
+        target_url = (os.getenv("KEEP_ALIVE_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+        if not target_url:
+            return
+        health_url = f"{target_url}/health"
+        logger.info(f"Keep-alive loop active, pinging {health_url} every 10 minutes.")
+        await asyncio.sleep(60)
+        while True:
+            try:
+                async with aiohttp.ClientSession() as session:
+                    async with session.get(health_url, timeout=aiohttp.ClientTimeout(total=15)) as resp:
+                        logger.debug(f"Keep-alive ping {health_url} -> {resp.status}")
+            except Exception as ex:
+                logger.warning(f"Keep-alive ping failed: {ex}")
+            await asyncio.sleep(600)
+
+    asyncio.create_task(keep_alive_loop())
+
     # Resume active auto-nameguess loops in the background on startup
     async def resume_auto_nameguess_loops():
         from handlers.catch import start_nameguess_game, active_games
