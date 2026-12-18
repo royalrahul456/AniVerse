@@ -16,28 +16,30 @@ from handlers.start import get_or_create_user
 
 router = Router()
 
+MAX_MARKET_PRICE = 2000
+
 BASE_RARITY_VALUES: Dict[str, int] = {
-    "common": 300,
-    "rare": 700,
-    "epic": 1500,
-    "legendary": 3500,
-    "mythical": 6000,
-    "summer": 8000,
-    "rainy": 8000,
-    "festival": 9000,
-    "halloween": 10000,
-    "winter": 10000,
-    "velora": 12000,
-    "iconic": 14000,
-    "special edition": 15000,
-    "limited edition": 18000,
-    "amv": 25000,
-    "expensive": 25000,
-    "divine": 30000,
-    "v.i.p": 35000,
-    "vip": 35000,
+    "common": 200,
+    "rare": 400,
+    "epic": 700,
+    "legendary": 1000,
+    "mythical": 1200,
+    "summer": 1400,
+    "rainy": 1400,
+    "festival": 1450,
+    "halloween": 1500,
+    "winter": 1500,
+    "velora": 1600,
+    "iconic": 1700,
+    "special edition": 1750,
+    "limited edition": 1850,
+    "amv": 2000,
+    "expensive": 2000,
+    "divine": 2000,
+    "v.i.p": 2000,
+    "vip": 2000,
 }
-DEFAULT_BASE_VALUE = 5000
+DEFAULT_BASE_VALUE = 1200
 
 HOT_RARITY_POOL = [
     "Common", "Rare", "Epic", "Legendary", "Mythical",
@@ -74,7 +76,7 @@ def calculate_market_price(rarity: str, global_copies: int, hot_rarity: str) -> 
     price = int(base * mult)
     if is_hot:
         price = int(price * 1.25)
-    return max(100, price), scarcity_label, is_hot
+    return min(MAX_MARKET_PRICE, max(100, price)), scarcity_label, is_hot
 
 
 async def get_global_copy_counts(db: AsyncSession) -> Dict[int, int]:
