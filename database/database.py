@@ -120,6 +120,12 @@ async def init_db():
 
     async with engine.begin() as conn:
         try:
+            await conn.execute(text("ALTER TABLE users ADD COLUMN has_started_dm BOOLEAN DEFAULT FALSE"))
+        except Exception:
+            pass
+
+    async with engine.begin() as conn:
+        try:
             await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_user_characters_user_id ON user_characters (user_id)"))
         except Exception:
             pass

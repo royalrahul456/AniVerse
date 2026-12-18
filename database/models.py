@@ -27,6 +27,7 @@ class User(Base):
     rob_shields = Column(Integer, default=0)
     wordguess_wins = Column(Integer, default=0)
     robs_blocked = Column(Integer, default=0)
+    has_started_dm = Column(Boolean, default=False)
 
     characters = relationship("UserCharacter", back_populates="owner", cascade="all, delete-orphan")
     favorite_character = relationship("Character", foreign_keys=[favorite_character_id])

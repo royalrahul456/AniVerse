@@ -212,19 +212,25 @@ class DbSessionMiddleware:
 _join_check_cache = {}
 
 class JoinCheckMiddleware:
+    async def _check_chat_member(self, bot, chat_id, user_id: int) -> bool:
+        try:
+            member = await bot.get_chat_member(chat_id, user_id)
+            return member.status in ["member", "administrator", "creator"]
+        except Exception:
+            # If bot cannot query a chat (e.g. not admin there), don't hard-lock users
+            return True
+
     async def __call__(self, handler, event, data):
         from aiogram.types import Message, CallbackQuery
+        from database.models import User
         import time
-        
+
         user_id = None
         if isinstance(event, Message):
-            # Ignore messages sent by bots or service messages without a user
             if not event.from_user or event.from_user.is_bot:
                 return await handler(event, data)
 
             text = (event.text or event.caption or "").strip()
-            # Only enforce channel join restriction on commands (starting with '/')
-            # Regular text messages (chatting in groups, counting towards spawn, answering games, etc.) are NOT restricted
             if not text.startswith("/"):
                 return await handler(event, data)
 
@@ -245,38 +251,79 @@ class JoinCheckMiddleware:
 
             current_time = time.time()
             if user_id in _join_check_cache:
-                cached_time, cached_joined = _join_check_cache[user_id]
-                expiry = 300 if cached_joined else 10
-                if current_time - cached_time < expiry:
-                    if cached_joined:
-                        return await handler(event, data)
-                    else:
-                        return await self._send_denied_response(event)
-
-            try:
-                member = await event.bot.get_chat_member(config.OFFICIAL_CHANNEL_ID, user_id)
-                is_joined = member.status in ["member", "administrator", "creator"]
-                _join_check_cache[user_id] = (current_time, is_joined)
-                if is_joined:
+                cached_time, cached_ok = _join_check_cache[user_id]
+                expiry = 180 if cached_ok else 5
+                if current_time - cached_time < expiry and cached_ok:
                     return await handler(event, data)
-            except Exception:
-                _join_check_cache[user_id] = (current_time, True)
+
+            # 1. Check if user has started the bot in DM
+            started_dm = False
+            db = data.get("db")
+            if db is not None:
+                try:
+                    u = await db.get(User, user_id)
+                    started_dm = bool(u and getattr(u, "has_started_dm", False))
+                except Exception:
+                    started_dm = True
+            else:
+                started_dm = True
+
+            # 2. Check Official Channel & Official Group Chat membership
+            joined_channel = await self._check_chat_member(event.bot, config.OFFICIAL_CHANNEL_ID, user_id)
+            joined_group = await self._check_chat_member(event.bot, config.OFFICIAL_GROUP_ID, user_id)
+
+            all_ok = started_dm and joined_channel and joined_group
+            _join_check_cache[user_id] = (current_time, all_ok)
+            if all_ok:
                 return await handler(event, data)
 
-            return await self._send_denied_response(event)
+            return await self._send_denied_response(
+                event,
+                started_dm=started_dm,
+                joined_channel=joined_channel,
+                joined_group=joined_group,
+            )
         return await handler(event, data)
 
-    async def _send_denied_response(self, event):
-        from aiogram.types import Message, CallbackQuery, InlineKeyboardButton
+    async def _send_denied_response(self, event, started_dm: bool = False, joined_channel: bool = False, joined_group: bool = False):
+        from aiogram.types import CallbackQuery, InlineKeyboardButton
         from aiogram.utils.keyboard import InlineKeyboardBuilder
-        
+        from utils.emojis import get_plain_emoji
+        from utils.formatters import format_blockquote
+
+        bot_username = "AniVerse1bot"
+        try:
+            me = await event.bot.get_me()
+            if me and me.username:
+                bot_username = me.username
+        except Exception:
+            pass
+
+        dm_icon = "✅" if started_dm else "❌"
+        ch_icon = "✅" if joined_channel else "❌"
+        gc_icon = "✅" if joined_group else "❌"
+
         text = (
-            "🚨 <b>Access Denied!</b>\n\n"
-            "You must join our **Official Update Channel** to use this bot and play games!"
+            "🚨 <b>Action Required to Use AniVerse!</b>\n\n"
+            + format_blockquote(
+                "To unlock all bot commands &amp; games, please complete these steps:\n\n"
+                f"{dm_icon} <b>1. Start the Bot in DM</b> (<i>Required for all new &amp; existing users</i>)\n"
+                f"{ch_icon} <b>2. Join Official Updates Channel</b>\n"
+                f"{gc_icon} <b>3. Join Official Group Chat</b>\n\n"
+                "<i>Even if you used the bot before, please tap <b>Start Bot in DM</b> once and join both chats!</i>"
+            )
         )
         builder = InlineKeyboardBuilder()
-        builder.row(InlineKeyboardButton(text="📢 Join Updates Channel", url=config.OFFICIAL_CHANNEL_LINK))
-        
+        if not started_dm:
+            builder.row(InlineKeyboardButton(text="🤖 Start Bot in DM", url=f"https://t.me/{bot_username}?start=start"))
+        row_links = []
+        if not joined_channel:
+            row_links.append(InlineKeyboardButton(text="📢 Updates Channel", url=config.OFFICIAL_CHANNEL_LINK))
+        if not joined_group:
+            row_links.append(InlineKeyboardButton(text="💬 Official Group", url=config.OFFICIAL_GROUP_LINK))
+        if row_links:
+            builder.row(*row_links)
+
         if isinstance(event, CallbackQuery):
             builder.row(InlineKeyboardButton(text="🔄 Try Again", callback_data="dm_home"))
             try:
@@ -284,7 +331,10 @@ class JoinCheckMiddleware:
             except Exception:
                 pass
             try:
-                await event.answer(f"{get_emoji('warning')} Please join the channel first!", show_alert=True)
+                await event.answer(
+                    f"{get_plain_emoji('warning')} Please start the bot in DM and join our Channel & Group first!",
+                    show_alert=True
+                )
             except Exception:
                 pass
         else:
@@ -447,8 +497,6 @@ async def main():
 
     dp = Dispatcher()
 
-    from utils.emojis import DEFAULT_EMOJIS
-    
     # Set bot commands in Telegram menu
     commands = [
         BotCommand(command="start", description="✨ Welcome & Main Menu Hub"),
@@ -456,7 +504,6 @@ async def main():
         BotCommand(command="help", description="📖 Guide & Help Center"),
         BotCommand(command="profile", description="👤 View trainer profile card"),
         BotCommand(command="harem", description="🎒 View your character collection"),
-        BotCommand(command="achievements", description="🎖️ View catch milestones & achievements"),
         BotCommand(command="leaderboard", description="🏆 Global trainer rankings"),
         BotCommand(command="check", description="🔍 Check character details & owners"),
         BotCommand(command="cid", description="🆔 View character variants by ID"),
@@ -595,7 +642,6 @@ async def main():
 
     # Resume active auto-nameguess loops in the background on startup
     async def resume_auto_nameguess_loops():
-        from database.models import GroupSettings
         from handlers.catch import start_nameguess_game, active_games
         
         await asyncio.sleep(5) # Wait for bot polling to initialize

@@ -55,7 +55,15 @@ async def get_or_create_user(session: AsyncSession, user_id: int, username: str 
 @router.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext, db: AsyncSession):
     # Ensure user is registered in db
-    await get_or_create_user(db, message.from_user.id, message.from_user.username, message.from_user.first_name)
+    user = await get_or_create_user(db, message.from_user.id, message.from_user.username, message.from_user.first_name)
+    if message.chat.type == "private" and not user.has_started_dm:
+        user.has_started_dm = True
+        await db.commit()
+        try:
+            import main as _main
+            _main._join_check_cache.pop(user.user_id, None)
+        except Exception:
+            pass
     
     parts = message.text.strip().split()
     if len(parts) > 1:
@@ -181,6 +189,7 @@ def build_help_text(is_admin: bool) -> str:
         "╭───「 🎒 Trainer Utilities 」───╮\n"
         "├─➩ /profile — Stats & themes\n"
         "├─➩ /harem — View harem collection\n"
+        "├─➩ /achievements — Catch milestones & badges\n"
         "├─➩ /leaderboard [type] — Global rankings (coins/catches)\n"
         "├─➩ /check &lt;id&gt; — Character status & owners\n"
         "├─➩ /search &lt;name&gt; — Database lookup\n"
