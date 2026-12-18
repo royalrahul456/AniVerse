@@ -16,7 +16,7 @@ from sqlalchemy import select, delete, func
 import config
 from database.database import init_db, AsyncSessionLocal
 from database.models import Character, RarityType, UserDailyLimit, BotAdmin, GroupSettings, User
-from handlers import start, profile, catch, shop, games, trade, admin, xo, inline_query, redeem, auction, social, winter_event, wordguess, bounty, achievements, sets
+from handlers import start, profile, catch, shop, games, trade, admin, xo, inline_query, redeem, auction, social, winter_event, wordguess, bounty, achievements, sets, market
 
 if sys.platform == "win32":
     try:
@@ -499,6 +499,8 @@ async def main():
         BotCommand(command="bounty", description="📜 Wanted Character Bounty Board"),
         BotCommand(command="achievements", description="🏅 View achievements & milestone rewards"),
         BotCommand(command="sets", description="📚 Track Anime Set completion & claim bonuses"),
+        BotCommand(command="market", description="📈 Live Character Market & Hot Rarity"),
+        BotCommand(command="sell", description="💰 Quick-sell characters or dupes for Gold"),
         BotCommand(command="nameguess", description="💡 Start manual character guessing game"),
         BotCommand(command="togglenameguess", description="🔁 Toggle auto-guessing (Bot Admin)"),
         BotCommand(command="pay", description="💸 Pay coins to another trainer"),
@@ -575,6 +577,7 @@ async def main():
     dp.include_router(bounty.router)
     dp.include_router(achievements.router)
     dp.include_router(sets.router)
+    dp.include_router(market.router)
 
     # background tasks
     async def auction_background_loop():
