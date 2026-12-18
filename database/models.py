@@ -246,3 +246,13 @@ class UserAchievement(Base):
     user_id = Column(BigInteger, ForeignKey("users.user_id"), nullable=False, index=True)
     achievement_key = Column(String(64), nullable=False, index=True)
     unlocked_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+class UserAnimeSetClaim(Base):
+    __tablename__ = "user_anime_set_claims"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(BigInteger, ForeignKey("users.user_id"), nullable=False, index=True)
+    anime_name = Column(String(255), nullable=False, index=True)
+    reward_coins = Column(Integer, nullable=False)
+    claimed_at = Column(DateTime, default=datetime.datetime.utcnow)
