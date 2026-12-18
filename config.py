@@ -33,7 +33,7 @@ ENABLE_PREMIUM_EMOJIS = os.getenv("ENABLE_PREMIUM_EMOJIS", "true").lower() in ("
 
 # Pre-configured Bot Administrative Staff
 DEFAULT_BOT_ADMINS = {
-    8984041700: {"username": "AniVerse_Admin", "first_name": "AniVerse Developer", "role": "developer"},
+    8984041700: {"username": "", "first_name": "", "role": "developer"},
     1412402578: {"username": "Xcaliber_s84", "first_name": "Xcaliber", "role": "coowner"},
     8365981430: {"username": "Sylveon_sy", "first_name": "Sylveon", "role": "snradmin"}
 }

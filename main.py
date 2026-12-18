@@ -395,28 +395,37 @@ async def start_health_server():
     await site.start()
     logger.info(f"Consolidated API & Health Server running on port {port}...")
 
-async def sync_bot_admins():
-    """Ensure DEFAULT_BOT_ADMINS are seeded, and purge any old/deleted user records holding the same username."""
+async def sync_bot_admins(bot=None):
+    """Ensure DEFAULT_BOT_ADMINS are seeded and fetch their real Telegram username/first_name when bot is available."""
     try:
         async with AsyncSessionLocal() as session:
             for admin_id, admin_info in config.DEFAULT_BOT_ADMINS.items():
                 target_username = admin_info.get("username", "").lstrip("@").strip()
                 role = admin_info.get("role", "snradmin")
-                first_name = admin_info.get("first_name", f"Admin {admin_id}")
+                first_name = admin_info.get("first_name", "") or f"Admin {admin_id}"
 
-                if target_username:
-                    # Look for old/deleted users with the same username but different user_id
+                real_username = None
+                real_first_name = None
+                if bot is not None:
+                    try:
+                        tg_chat = await bot.get_chat(admin_id)
+                        real_username = tg_chat.username or None
+                        real_first_name = tg_chat.first_name or None
+                    except Exception:
+                        pass
+
+                resolved_username = real_username if bot is not None else (target_username or None)
+                resolved_first_name = real_first_name or first_name
+
+                if resolved_username:
                     stmt_old = select(User).where(
-                        func.lower(User.username) == target_username.lower(),
+                        func.lower(User.username) == resolved_username.lower(),
                         User.user_id != admin_id
                     )
                     res_old = await session.execute(stmt_old)
-                    old_users = res_old.scalars().all()
-                    for old_u in old_users:
+                    for old_u in res_old.scalars().all():
                         logger.info(f"Purging old/deleted user {old_u.user_id} with username @{old_u.username} from admin rights...")
-                        # Remove from BotAdmin if present
                         await session.execute(delete(BotAdmin).where(BotAdmin.user_id == old_u.user_id))
-                        # Detach username to prevent collision
                         old_u.username = None
 
                 # Seed/Upsert User record
@@ -426,14 +435,23 @@ async def sync_bot_admins():
                 if not existing_u:
                     existing_u = User(
                         user_id=admin_id,
-                        username=target_username if target_username else None,
-                        first_name=first_name
+                        username=resolved_username,
+                        first_name=resolved_first_name
                     )
                     session.add(existing_u)
                 else:
-                    if target_username and existing_u.username != target_username:
+                    # Clean up legacy placeholder username if still present
+                    if existing_u.username == "AniVerse_Admin":
+                        existing_u.username = real_username
+                    if existing_u.first_name == "AniVerse Developer" and real_first_name:
+                        existing_u.first_name = real_first_name
+                    if real_username:
+                        existing_u.username = real_username
+                    elif target_username and existing_u.username != target_username:
                         existing_u.username = target_username
-                    if first_name and not existing_u.first_name:
+                    if real_first_name:
+                        existing_u.first_name = real_first_name
+                    elif first_name and not existing_u.first_name:
                         existing_u.first_name = first_name
 
                 # Seed/Upsert BotAdmin record
@@ -511,6 +529,7 @@ async def main():
         logger.error(f"Failed to load custom bot emojis (falling back to unicode defaults): {e}")
 
     bot = Bot(token=config.BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    await sync_bot_admins(bot)
     
     # Patch bot session for automatic premium emoji rendering & fallback recovery
     from utils.emoji_patch import patch_bot_emojis
