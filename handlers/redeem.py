@@ -53,6 +53,9 @@ async def cmd_gen(message: Message, db: AsyncSession):
             return
         amount = int(amount_str)
         limit = int(limit_str)
+        if amount <= 0 or limit <= 0:
+            await message.reply(f"{get_emoji('error')} Amount and Limit must be greater than 0!", parse_mode="HTML")
+            return
         
         code_str = generate_random_code()
         new_code = RedeemCode(
@@ -87,6 +90,9 @@ async def cmd_gen(message: Message, db: AsyncSession):
         return
     char_id = int(char_id_str)
     limit = int(limit_str)
+    if char_id <= 0 or limit <= 0:
+        await message.reply(f"{get_emoji('error')} Character ID and Limit must be greater than 0!", parse_mode="HTML")
+        return
 
     stmt = select(Character).where(Character.id == char_id)
     res = await db.execute(stmt)
@@ -173,6 +179,10 @@ async def cmd_redeem(message: Message, db: AsyncSession):
         db.add(usage)
         await db.commit()
 
+        if message.chat.type != "private":
+            from utils.dm_notify import send_gold_dm
+            await send_gold_dm(message.bot, user_id, amount, user.coins, code_str=code_str)
+
         success_card = (
             f"{get_emoji('party')} <b>REDEEM SUCCESSFUL!</b> {get_emoji('party')}\n"
             "━━━━━━━━━━━━━━━━━━━\n"
@@ -213,6 +223,10 @@ async def cmd_redeem(message: Message, db: AsyncSession):
         usage = RedeemUsage(user_id=user_id, code=code_str)
         db.add(usage)
         await db.commit()
+
+        if message.chat.type != "private":
+            from utils.dm_notify import send_character_dm
+            await send_character_dm(message.bot, user_id, character, code_str=code_str)
 
         r_emoji = get_rarity_emoji(character.rarity)
         success_card = (

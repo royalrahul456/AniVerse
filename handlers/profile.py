@@ -24,6 +24,7 @@ from keyboards.inline import (
     get_back_to_hub_keyboard,
     get_showcase_keyboard,
     get_profile_keyboard,
+    get_achievements_keyboard,
     get_leaderboard_keyboard,
     get_harem_sorting_keyboard
 )
@@ -791,7 +792,6 @@ async def cmd_check(message: Message, db: AsyncSession):
                 await message.reply(card, parse_mode="HTML", reply_markup=kb)
     else:
         # User is checking a name -> Show all variants paginated list
-        from utils.formatters import get_clean_name
         query_clean = get_clean_name(query_str)
         if not query_clean:
             query_clean = query_str
@@ -1256,7 +1256,6 @@ async def cmd_claimchance(message: Message, db: AsyncSession):
  
     for r in active_rarities:
         pct = (r.claim_weight / total_weight) * 100
-        from utils.formatters import get_rarity_emoji
         r_emoji = get_rarity_emoji(r.name)
         lines.append(f"{r_emoji} <b>{r.name}</b>: <b>{pct:.2f}%</b>")
         
@@ -1563,7 +1562,7 @@ async def cmd_pay(message: Message, db: AsyncSession):
     target_name = None
     amount = 0
     
-    if message.reply_to_message:
+    if message.reply_to_message and message.reply_to_message.from_user:
         if len(parts) < 2:
             await message.reply(f"{get_emoji('warning')} <b>Usage:</b> Reply to someone with <code>/pay &lt;amount&gt;</code>", parse_mode="HTML")
             return
@@ -1599,7 +1598,7 @@ async def cmd_pay(message: Message, db: AsyncSession):
                 await message.reply(f"{get_emoji('error')} Trainer with username <b>{target_str}</b> not found in bot database.", parse_mode="HTML")
                 return
         else:
-            await message.reply(f"{get_emoji('error')} Please provide a valid `@username` or numerical `user_id`.", parse_mode="HTML")
+            await message.reply(f"{get_emoji('error')} Please provide a valid <code>@username</code> or numerical <code>user_id</code>.", parse_mode="HTML")
             return
 
     if amount <= 0:
@@ -1629,6 +1628,9 @@ async def cmd_pay(message: Message, db: AsyncSession):
     sender.coins -= amount
     target.coins += amount
     await db.commit()
+
+    from utils.dm_notify import send_gold_dm
+    await send_gold_dm(message.bot, target.user_id, amount, target.coins, sender_name=message.from_user.first_name or "Trainer")
 
     sender_name = escape_html(message.from_user.first_name)
     target_first_name = escape_html(target.first_name)
@@ -1694,7 +1696,7 @@ async def cmd_gift(message: Message, db: AsyncSession):
     target_user_id = None
     char_id = None
     
-    if message.reply_to_message:
+    if message.reply_to_message and message.reply_to_message.from_user:
         if len(parts) < 2:
             await message.reply(f"{get_emoji('warning')} <b>Usage:</b> Reply to someone with <code>/gift &lt;character_id&gt;</code>", parse_mode="HTML")
             return
@@ -1728,7 +1730,7 @@ async def cmd_gift(message: Message, db: AsyncSession):
                 await message.reply(f"{get_emoji('error')} Trainer with username <b>{target_str}</b> not found.", parse_mode="HTML")
                 return
         else:
-            await message.reply(f"{get_emoji('error')} Please provide a valid `@username` or numerical `user_id`.", parse_mode="HTML")
+            await message.reply(f"{get_emoji('error')} Please provide a valid <code>@username</code> or numerical <code>user_id</code>.", parse_mode="HTML")
             return
 
     sender_id = message.from_user.id
@@ -1757,7 +1759,21 @@ async def cmd_gift(message: Message, db: AsyncSession):
         return
 
     sender_uc.user_id = target_user_id
+    sender = await db.get(User, sender_id)
+    if sender and sender.favorite_character_id == char_id:
+        rem = (await db.execute(
+            select(func.count(UserCharacter.id)).where(
+                UserCharacter.user_id == sender_id,
+                UserCharacter.character_id == char_id,
+                UserCharacter.id != sender_uc.id
+            )
+        )).scalar() or 0
+        if rem == 0:
+            sender.favorite_character_id = None
     await db.commit()
+
+    from utils.dm_notify import send_character_dm
+    await send_character_dm(message.bot, target_user_id, character, sender_name=message.from_user.first_name or "Trainer")
 
     r_emoji = get_rarity_emoji(character.rarity)
     sender_name = escape_html(message.from_user.first_name)
@@ -1982,8 +1998,58 @@ def get_milestone_unlock_banner(total_catches: int) -> str:
     """Return an achievement unlock banner if total_catches hits an exact milestone, else ''."""
     for req, title in ACHIEVEMENTS:
         if total_catches == req:
-            return f"\n\n🏆 <b>ACHIEVEMENT UNLOCKED!</b>\n✨ <b>{title}</b> ({req:,} catches)"
+            return (
+                "\n\n"
+                + format_blockquote(
+                    f"🏆 <b>ACHIEVEMENT UNLOCKED!</b>\n"
+                    f"✨ <b>{title}</b> — <code>{req:,} catches</code> 🎉"
+                )
+            )
     return ""
+
+
+async def build_achievements_card(user: User, db: AsyncSession) -> str:
+    """Build a styled achievements card for the given user."""
+    total_catches = (
+        await db.execute(
+            select(func.count(UserCharacter.id)).where(UserCharacter.user_id == user.user_id)
+        )
+    ).scalar() or 0
+
+    unlocked_count = sum(1 for req, _ in ACHIEVEMENTS if total_catches >= req)
+    overall_pct = int((unlocked_count / len(ACHIEVEMENTS)) * 100)
+    overall_filled = min(8, max(0, unlocked_count))
+    overall_bar = "▰" * overall_filled + "▱" * (8 - overall_filled)
+
+    lines = []
+    next_goal = None
+    for req, title in ACHIEVEMENTS:
+        if total_catches >= req:
+            lines.append(f"✅ <b>{title}</b> • <code>{req:,}</code>")
+        else:
+            if next_goal is None:
+                next_goal = (req, title)
+            filled = min(8, max(0, int((total_catches / req) * 8)))
+            bar = "█" * filled + "░" * (8 - filled)
+            lines.append(f"🔒 <b>{title}</b>\n    ╰ <code>[{bar}]</code> <code>{total_catches:,}/{req:,}</code>")
+
+    if next_goal:
+        req, title = next_goal
+        remaining = req - total_catches
+        footer = f"🎯 <b>Next:</b> {title} (<code>{remaining:,}</code> left)"
+    else:
+        footer = "👑 <b>ALL MILESTONES COMPLETED!</b>"
+
+    trainer_name = escape_html(user.first_name or "Trainer")
+    return (
+        f"╭───「 {get_emoji('trophy')} <b>ACHIEVEMENTS</b> 」───╮\n"
+        f"👤 <a href=\"tg://user?id={user.user_id}\">{trainer_name}</a>\n"
+        f"🎖️ <b>Unlocked:</b> <code>{unlocked_count}/{len(ACHIEVEMENTS)}</code>  |  "
+        f"{get_emoji('energy')} <b>Catches:</b> <code>{total_catches:,}</code>\n"
+        f"📊 <code>{overall_bar}</code> <b>{overall_pct}%</b>\n\n"
+        + format_blockquote("\n".join(lines))
+        + f"\n\n{footer}"
+    )
 
 
 @router.message(Command("achievements", "achievement"))
@@ -1995,27 +2061,36 @@ async def cmd_achievements(message: Message, db: AsyncSession):
         message.from_user.username if message.from_user else "",
         message.from_user.first_name if message.from_user else "Trainer",
     )
+    text = await build_achievements_card(user, db)
+    cover_photo = await get_user_harem_cover(user, db)
+    is_group = message.chat.type != "private"
+    kb = get_achievements_keyboard(user.user_id, is_group=is_group)
+    await send_or_edit_harem(message, cover_photo, text, kb, is_callback=False)
 
-    total_catches = (
-        await db.execute(
-            select(func.count(UserCharacter.id)).where(UserCharacter.user_id == user.user_id)
-        )
-    ).scalar() or 0
 
-    unlocked_count = sum(1 for req, _ in ACHIEVEMENTS if total_catches >= req)
-    lines = []
-    for req, title in ACHIEVEMENTS:
-        if total_catches >= req:
-            lines.append(f"✅ <b>{title}</b> — {req:,} catches")
-        else:
-            filled = min(8, max(0, int((total_catches / req) * 8)))
-            bar = "█" * filled + "░" * (8 - filled)
-            lines.append(f"🔒 <b>{title}</b>\n    <code>[{bar}]</code> {total_catches:,}/{req:,}")
+@router.callback_query(F.data.startswith("achievements_view"))
+async def cb_achievements(callback: CallbackQuery, db: AsyncSession):
+    """Show achievements card via inline button callback."""
+    parts = callback.data.split("_")
+    target_id = callback.from_user.id
+    if len(parts) >= 3 and parts[2].isdigit():
+        requested_id = int(parts[2])
+        is_owner = callback.from_user and callback.from_user.id in config.ADMIN_IDS
+        if requested_id == callback.from_user.id or is_owner:
+            target_id = requested_id
 
-    text = (
-        f"{get_emoji('trophy')} <b>{escape_html(user.first_name or 'Trainer')}'s Achievements</b>\n"
-        f"🎖️ <b>Unlocked:</b> {unlocked_count}/{len(ACHIEVEMENTS)} | "
-        f"<b>Total Catches:</b> {total_catches:,}\n\n"
-        + format_blockquote("\n".join(lines))
+    user = await get_or_create_user(
+        db,
+        target_id,
+        callback.from_user.username if target_id == callback.from_user.id else "",
+        callback.from_user.first_name if target_id == callback.from_user.id else "Trainer",
     )
-    await message.reply(text, parse_mode="HTML")
+    text = await build_achievements_card(user, db)
+    cover_photo = await get_user_harem_cover(user, db)
+    is_group = callback.message.chat.type != "private"
+    kb = get_achievements_keyboard(user.user_id, is_group=is_group)
+    await send_or_edit_harem(callback.message, cover_photo, text, kb, is_callback=True)
+    try:
+        await callback.answer()
+    except Exception:
+        pass

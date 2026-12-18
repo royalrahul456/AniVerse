@@ -249,6 +249,9 @@ async def cmd_give(message: Message, db: AsyncSession):
     if mode == "coins":
         user.coins += val_num
         await db.commit()
+        from utils.dm_notify import send_gold_dm
+        giver_name = message.from_user.first_name if message.from_user else "Owner"
+        await send_gold_dm(message.bot, user.user_id, val_num, user.coins, sender_name=giver_name)
         await message.reply(
             f"{get_emoji('success')} <b>GAVE COINS SUCCESSFULLY!</b>\n\n"
             + format_blockquote(f"{get_emoji('coin')} Added <b>{val_num:,} coins</b> to <a href=\"tg://user?id={user.user_id}\">{escape_html(user.first_name)}</a>!\nNew Balance: <code>{user.coins:,} coins</code>"),
@@ -267,6 +270,10 @@ async def cmd_give(message: Message, db: AsyncSession):
         user_char = UserCharacter(user_id=user.user_id, character_id=character.id, nickname=character.name)
         db.add(user_char)
         await db.commit()
+
+        from utils.dm_notify import send_character_dm
+        giver_name = message.from_user.first_name if message.from_user else "Owner"
+        await send_character_dm(message.bot, user.user_id, character, sender_name=giver_name)
 
         r_emoji = get_rarity_emoji(character.rarity)
         card_text = (
@@ -1192,7 +1199,7 @@ async def cmd_addchar(message: Message, state: FSMContext, db: AsyncSession):
         builder.row(InlineKeyboardButton(text="💬 Start in Private Chat", url=f"https://t.me/{bot_info.username}?start=addchar"))
         await message.reply(
             "⛩️ <b>ADD ANIME CHARACTER CONSOLE</b>\n\n"
-            f"{get_emoji('warning')} Character registration requires text input steps. To prevent chat clutter and conflicts in groups, please complete this in my **Private Chat (DM)**!\n\n"
+            f"{get_emoji('warning')} Character registration requires text input steps. To prevent chat clutter and conflicts in groups, please complete this in my <b>Private Chat (DM)</b>!\n\n"
             "Click the button below to start:",
             reply_markup=builder.as_markup(),
             parse_mode="HTML"
@@ -1988,7 +1995,6 @@ async def cmd_spawnchance(message: Message, db: AsyncSession):
     rarities.sort(key=lambda x: x.weight, reverse=True)
     
     for r in rarities:
-        from utils.formatters import get_rarity_emoji
         r_emoji = get_rarity_emoji(r.name)
         lines.append(f"{r_emoji} <b>{r.name}</b>: <b>{r.weight}%</b>")        
     text = (
@@ -2046,7 +2052,6 @@ async def cmd_editspawnchance(message: Message, db: AsyncSession):
 
     builder = InlineKeyboardBuilder()
     for r in rarities:
-        from utils.formatters import get_rarity_emoji
         r_emoji = get_rarity_emoji(r.name)
         builder.row(InlineKeyboardButton(
             text=f"{r_emoji} {r.name} ({r.weight}%)",
@@ -2097,7 +2102,7 @@ async def cb_spawn_edit_sel(callback: CallbackQuery, db: AsyncSession, state: FS
         + format_blockquote(
             f"{get_emoji('user')} Administrator: {escape_html(callback.from_user.first_name)}\n"
             f"📊 Current Chance: <code>{rarity_item.weight}%</code>\n\n"
-            f"{get_emoji('pointer')} Please type and send the **new percentage** (positive integer, e.g. 20 for 20%) in the chat."
+            f"{get_emoji('pointer')} Please type and send the <b>new percentage</b> (positive integer, e.g. 20 for 20%) in the chat."
         )
     )
     await callback.message.edit_text(text, parse_mode="HTML", reply_markup=builder.as_markup())
@@ -2145,7 +2150,6 @@ async def process_spawn_edit_weight(message: Message, db: AsyncSession, state: F
     rarities.sort(key=lambda x: x.weight, reverse=True)
     
     for r in rarities:
-        from utils.formatters import get_rarity_emoji
         r_emoji = get_rarity_emoji(r.name)
         lines.append(f"{r_emoji} <b>{r.name}</b>: <b>{r.weight}%</b>")
 
@@ -2204,7 +2208,6 @@ async def cmd_editclaimchance(message: Message, db: AsyncSession):
 
     builder = InlineKeyboardBuilder()
     for r in rarities:
-        from utils.formatters import get_rarity_emoji
         r_emoji = get_rarity_emoji(r.name)
         builder.row(InlineKeyboardButton(
             text=f"{r_emoji} {r.name} ({r.claim_weight})",
@@ -2256,7 +2259,7 @@ async def cb_claim_edit_sel(callback: CallbackQuery, db: AsyncSession, state: FS
         + format_blockquote(
             f"{get_emoji('user')} Administrator: {escape_html(callback.from_user.first_name)}\n"
             f"📊 Current Claim Value: <code>{rarity_item.claim_weight}</code>\n\n"
-            f"{get_emoji('pointer')} Please type and send the **new chance value** (positive integer) in the chat."
+            f"{get_emoji('pointer')} Please type and send the <b>new chance value</b> (positive integer) in the chat."
         )
     )
     await callback.message.edit_text(text, parse_mode="HTML", reply_markup=builder.as_markup())
@@ -2304,7 +2307,6 @@ async def process_claim_edit_weight(message: Message, db: AsyncSession, state: F
     rarities.sort(key=lambda x: x.claim_weight, reverse=True)
     
     for r in rarities:
-        from utils.formatters import get_rarity_emoji
         r_emoji = get_rarity_emoji(r.name)
         lines.append(f"{r_emoji} <b>{r.name}</b>: <b>{r.claim_weight}</b>")
 
@@ -2398,7 +2400,7 @@ async def cmd_editchar(message: Message, state: FSMContext, db: AsyncSession):
         builder.row(InlineKeyboardButton(text="📝 Edit in Private Chat", url=f"https://t.me/{bot_info.username}?start=editchar"))
         await message.reply(
             "⛩️ <b>EDIT ANIME CHARACTER CONSOLE</b>\n\n"
-            f"{get_emoji('warning')} Character editing requires multiple interaction steps. To prevent group chat clutter, please complete this in my **Private Chat (DM)**!\n\n"
+            f"{get_emoji('warning')} Character editing requires multiple interaction steps. To prevent group chat clutter, please complete this in my <b>Private Chat (DM)</b>!\n\n"
             "Click the button below to edit:",
             reply_markup=builder.as_markup(),
             parse_mode="HTML"
@@ -2570,7 +2572,7 @@ async def cb_edit_name(callback: CallbackQuery, state: FSMContext):
     await state.set_state(EditCharStates.waiting_for_new_name)
     await state.update_data(edit_char_id=char_id, edit_message_id=callback.message.message_id, edit_chat_id=callback.message.chat.id)
     
-    await callback.message.reply("📝 Please type the **new name** for the character (or send `/cancel` to abort):")
+    await callback.message.reply("📝 Please type the <b>new name</b> for the character (or send <code>/cancel</code> to abort):", parse_mode="HTML")
     await callback.answer()
 
 @router.callback_query(F.data.startswith("edit_anime_"))
@@ -2579,7 +2581,7 @@ async def cb_edit_anime(callback: CallbackQuery, state: FSMContext):
     await state.set_state(EditCharStates.waiting_for_new_anime)
     await state.update_data(edit_char_id=char_id, edit_message_id=callback.message.message_id, edit_chat_id=callback.message.chat.id)
     
-    await callback.message.reply(f"{get_emoji('tv')} Please type the **new anime name** for the character (or send `/cancel` to abort):")
+    await callback.message.reply(f"{get_emoji('tv')} Please type the <b>new anime name</b> for the character (or send <code>/cancel</code> to abort):", parse_mode="HTML")
     await callback.answer()
 
 @router.callback_query(F.data.startswith("edit_rarity_"))
@@ -2609,7 +2611,7 @@ async def cb_edit_media(callback: CallbackQuery, state: FSMContext):
     await state.set_state(EditCharStates.waiting_for_new_media)
     await state.update_data(edit_char_id=char_id, edit_message_id=callback.message.message_id, edit_chat_id=callback.message.chat.id)
     
-    await callback.message.reply("📸 Please upload/send the **new photo, video, or GIF** for the character:")
+    await callback.message.reply("📸 Please upload/send the <b>new photo, video, or GIF</b> for the character:", parse_mode="HTML")
     await callback.answer()
 
 @router.message(EditCharStates.waiting_for_new_name, F.text)
