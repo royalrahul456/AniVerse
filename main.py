@@ -312,8 +312,8 @@ class JoinCheckMiddleware:
                 "Welcome! To use bot commands &amp; play games, you must complete all <b>3 steps</b> below:\n\n"
                 f"{dm_icon} <b>1. Start the Bot in DM</b>\n"
                 "   <i>Required for all new players &amp; existing players who haven't started DM yet.</i>\n"
-                f"{gc_icon} <b>2. Join Official Group Chat</b> (@pokeempireunion)\n"
-                f"{ch_icon} <b>3. Join Official Updates Channel</b> (@pokeempireupdates)\n\n"
+                f"{gc_icon} <b>2. Join Official Group Chat</b> (@AniVerseUnion)\n"
+                f"{ch_icon} <b>3. Join Official Updates Channel</b> (@aniverseupdate)\n\n"
                 "👇 <i>Tap the buttons below to complete the missing steps, then try your command again!</i>"
             )
         )
