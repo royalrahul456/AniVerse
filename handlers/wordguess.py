@@ -358,7 +358,11 @@ async def handle_wordguess_input(message: Message, db: AsyncSession):
         is_vip = is_premium_user(user)
         reward = game["reward"] * 2 if is_vip else game["reward"]
         user.coins += reward
+        user.wordguess_wins = (user.wordguess_wins or 0) + 1
         await db.commit()
+        from handlers.achievements import check_and_award_achievements
+        newly = await check_and_award_achievements(db, user)
+        ach_line = "".join(f"\n🏅 <b>Unlocked:</b> {t} (+{r:,} 🪙)" for t, r in newly)
 
         attempts = len(game["guesses"])
         win_text = (
@@ -368,7 +372,7 @@ async def handle_wordguess_input(message: Message, db: AsyncSession):
                 f"🏆 <b>Word:</b> <b>{target}</b>\n"
                 f"🔢 <b>Attempts:</b> {attempts}\n"
                 f"{get_emoji('coin')} <b>+{reward:,} Gold</b> earned!{' (2× VIP)' if is_vip else ''}\n"
-                f"💳 <b>Balance:</b> {user.coins:,} Gold"
+                f"💳 <b>Balance:</b> {user.coins:,} Gold{ach_line}"
             )
         )
         await message.reply(win_text, parse_mode="HTML", reply_markup=get_finished_keyboard(game["length"]))

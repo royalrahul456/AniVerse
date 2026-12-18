@@ -25,6 +25,8 @@ class User(Base):
     snowflakes = Column(Integer, default=0)
     winter_catches = Column(Integer, default=0)
     rob_shields = Column(Integer, default=0)
+    wordguess_wins = Column(Integer, default=0)
+    robs_blocked = Column(Integer, default=0)
 
     characters = relationship("UserCharacter", back_populates="owner", cascade="all, delete-orphan")
     favorite_character = relationship("Character", foreign_keys=[favorite_character_id])
@@ -219,3 +221,28 @@ class WinterBoss(Base):
     defeated = Column(Boolean, default=False)
     defeated_at = Column(DateTime, nullable=True)
     rewards_distributed = Column(Boolean, default=False)
+
+
+class CharacterBounty(Base):
+    __tablename__ = "character_bounties"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    poster_id = Column(BigInteger, ForeignKey("users.user_id"), nullable=False, index=True)
+    character_id = Column(Integer, ForeignKey("characters.id"), nullable=False, index=True)
+    reward_coins = Column(Integer, nullable=False)
+    status = Column(String(20), default="open", index=True)  # open, claimed, cancelled
+    claimer_id = Column(BigInteger, nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    claimed_at = Column(DateTime, nullable=True)
+
+    poster = relationship("User", foreign_keys=[poster_id])
+    character = relationship("Character", foreign_keys=[character_id])
+
+
+class UserAchievement(Base):
+    __tablename__ = "user_achievements"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(BigInteger, ForeignKey("users.user_id"), nullable=False, index=True)
+    achievement_key = Column(String(64), nullable=False, index=True)
+    unlocked_at = Column(DateTime, default=datetime.datetime.utcnow)

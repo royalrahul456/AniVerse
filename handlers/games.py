@@ -1047,7 +1047,10 @@ async def cmd_rob(message: Message, db: AsyncSession):
     # Check if target has an active Rob Shield
     if (target.rob_shields or 0) > 0:
         target.rob_shields -= 1
+        target.robs_blocked = (target.robs_blocked or 0) + 1
         await db.commit()
+        from handlers.achievements import check_and_award_achievements
+        await check_and_award_achievements(db, target)
         await message.reply(
             f"🛡️ <b>HEIST BLOCKED!</b>\n\n"
             f"{escape_html(target_name)} had an active <b>Rob Shield</b> and blocked your attempt!\n"

@@ -645,8 +645,14 @@ async def cmd_catch(message: Message, db: AsyncSession, bot):
         await db.delete(spawn)
         await db.commit()
 
+        from handlers.achievements import check_and_award_achievements
+        newly_ach = await check_and_award_achievements(db, user)
+        ach_line = "".join(f"\n🏅 <b>Unlocked:</b> {t} (+{r:,} 🪙)" for t, r in newly_ach)
+
         from utils.formatters import format_currency
+        from handlers.profile import get_milestone_unlock_banner
         r_emoji = get_rarity_emoji(character.rarity)
+        achievement_banner = get_milestone_unlock_banner(user.total_catches)
         card_text = (
             f"💥 🌟 <b>{nickname}</b> caught <b>{escape_html(character.name)}</b>!\n\n"
             + format_blockquote(
@@ -655,8 +661,9 @@ async def cmd_catch(message: Message, db: AsyncSession, bot):
                 f"{r_emoji} <b>RARITY:</b> {character.rarity}\n"
                 f"⏱️ <b>TIME:</b> {seconds_taken}s\n"
                 f"{get_emoji('coin')} <b>+{coins_won} {config.CURRENCY_EMOJI}</b> earned!{' (2× VIP)' if is_vip else ''}"
-                f"{snow_line}"
+                f"{snow_line}{ach_line}"
             )
+            + achievement_banner
         )
         builder = InlineKeyboardBuilder()
         builder.row(InlineKeyboardButton(text="🎒 View Harem", callback_data=f"dm_bag_{user_id}_All_1_anime"))
