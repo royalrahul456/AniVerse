@@ -82,3 +82,40 @@ async def send_gold_dm(
         return True
     except Exception:
         return False
+
+
+async def send_vip_dm(
+    bot,
+    receiver_id: int,
+    days: int,
+    premium_until,
+) -> bool:
+    """Sends a celebratory DM to `receiver_id` when VIP Membership is activated/extended."""
+    if not bot or not receiver_id:
+        return False
+
+    import datetime
+    now = datetime.datetime.utcnow()
+    delta = premium_until - now if premium_until else datetime.timedelta(days=days)
+    rem_days = max(0, delta.days)
+    rem_hours = max(0, delta.seconds // 3600)
+
+    text = (
+        f"{get_emoji('crown')} <b>CONGRATULATIONS! ANIVERSE VIP ACTIVATED!</b> 💖\n\n"
+        + format_blockquote(
+            f"🎟️ <b>Plan Activated:</b> <b>+{days} Day(s) VIP Pass</b>\n"
+            f"⏳ <b>Total Remaining:</b> <code>{rem_days}d {rem_hours}h</code>\n\n"
+            "🌟 <b>Your Unlocked VIP Perks:</b>\n"
+            "• 🎬 <b>/vipclaim</b> — Daily Amv / Expensive drop + Gold\n"
+            "• 👑 <b>/vipshop</b> — Exclusive daily 5 AM character shop\n"
+            "• 🪙 <b>2× Gold</b> — Double coins on catches &amp; WordGuess\n"
+            "• 💡 <b>Free Hints</b> — Full character name on wild spawns\n"
+            "• 🥷 <b>VIP Steal</b> — 100% success &amp; 2× loot on /rob &amp; /steal\n\n"
+            "<i>Thank you for supporting AniVerse with love! 💖</i>"
+        )
+    )
+    try:
+        await bot.send_message(receiver_id, text, parse_mode="HTML")
+        return True
+    except Exception:
+        return False

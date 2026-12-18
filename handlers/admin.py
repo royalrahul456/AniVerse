@@ -1745,6 +1745,9 @@ async def cmd_addpremium(message: Message, db: AsyncSession):
     target_user.premium_until = current_expiry + datetime.timedelta(days=days)
     await db.commit()
 
+    from utils.dm_notify import send_vip_dm
+    await send_vip_dm(message.bot, target_id, days, target_user.premium_until)
+
     delta = target_user.premium_until - now
     await message.reply(
         f"{get_emoji('crown')} <b>Premium status granted!</b>\n\n"
