@@ -51,10 +51,10 @@ def _parse_channel_id(val, default):
         return val
 
 OFFICIAL_CHAT_ID = int(os.getenv("OFFICIAL_CHAT_ID", "-1003616974453"))
-OFFICIAL_CHANNEL_ID = _parse_channel_id(os.getenv("OFFICIAL_CHANNEL_ID", "@aniverseupdate"), "@aniverseupdate")
-OFFICIAL_CHANNEL_LINK = os.getenv("OFFICIAL_CHANNEL_LINK", "https://t.me/aniverseupdate")
-OFFICIAL_GROUP_ID = _parse_channel_id(os.getenv("OFFICIAL_GROUP_ID", "@AniVerseUnion"), "@AniVerseUnion")
-OFFICIAL_GROUP_LINK = os.getenv("OFFICIAL_GROUP_LINK", "https://t.me/AniVerseUnion")
+OFFICIAL_CHANNEL_ID = _parse_channel_id(os.getenv("OFFICIAL_CHANNEL_ID", "@pokeempireupdates"), "@pokeempireupdates")
+OFFICIAL_CHANNEL_LINK = os.getenv("OFFICIAL_CHANNEL_LINK", "https://t.me/pokeempireupdates")
+OFFICIAL_GROUP_ID = _parse_channel_id(os.getenv("OFFICIAL_GROUP_ID", "@pokeempireunion"), "@pokeempireunion")
+OFFICIAL_GROUP_LINK = os.getenv("OFFICIAL_GROUP_LINK", "https://t.me/pokeempireunion")
 AUCTION_CHANNEL = _parse_channel_id(os.getenv("AUCTION_CHANNEL", "@aniverseauctions"), "@aniverseauctions")
 AUCTION_CHANNEL_LINK = os.getenv("AUCTION_CHANNEL_LINK", "https://t.me/aniverseauctions")
 

@@ -216,7 +216,10 @@ class JoinCheckMiddleware:
         try:
             member = await bot.get_chat_member(chat_id, user_id)
             return member.status in ["member", "administrator", "creator"]
-        except Exception:
+        except Exception as e:
+            err = str(e).lower()
+            if "user not found" in err or "participant_id_invalid" in err:
+                return False
             # If bot cannot query a chat (e.g. not admin there), don't hard-lock users
             return True
 
@@ -304,23 +307,24 @@ class JoinCheckMiddleware:
         gc_icon = "✅" if joined_group else "❌"
 
         text = (
-            "🚨 <b>Action Required to Use AniVerse!</b>\n\n"
+            "🔒 <b>ACCESS RESTRICTED</b>\n\n"
             + format_blockquote(
-                "To unlock all bot commands &amp; games, please complete these steps:\n\n"
-                f"{dm_icon} <b>1. Start the Bot in DM</b> (<i>Required for all new &amp; existing users</i>)\n"
-                f"{ch_icon} <b>2. Join Official Updates Channel</b>\n"
-                f"{gc_icon} <b>3. Join Official Group Chat</b>\n\n"
-                "<i>Even if you used the bot before, please tap <b>Start Bot in DM</b> once and join both chats!</i>"
+                "Welcome! To use bot commands &amp; play games, you must complete all <b>3 steps</b> below:\n\n"
+                f"{dm_icon} <b>1. Start the Bot in DM</b>\n"
+                "   <i>Required for all new players &amp; existing players who haven't started DM yet.</i>\n"
+                f"{gc_icon} <b>2. Join Official Group Chat</b> (@pokeempireunion)\n"
+                f"{ch_icon} <b>3. Join Official Updates Channel</b> (@pokeempireupdates)\n\n"
+                "👇 <i>Tap the buttons below to complete the missing steps, then try your command again!</i>"
             )
         )
         builder = InlineKeyboardBuilder()
         if not started_dm:
             builder.row(InlineKeyboardButton(text="🤖 Start Bot in DM", url=f"https://t.me/{bot_username}?start=start"))
         row_links = []
-        if not joined_channel:
-            row_links.append(InlineKeyboardButton(text="📢 Updates Channel", url=config.OFFICIAL_CHANNEL_LINK))
         if not joined_group:
-            row_links.append(InlineKeyboardButton(text="💬 Official Group", url=config.OFFICIAL_GROUP_LINK))
+            row_links.append(InlineKeyboardButton(text="💬 Join Official Group", url=config.OFFICIAL_GROUP_LINK))
+        if not joined_channel:
+            row_links.append(InlineKeyboardButton(text="📢 Join Updates Channel", url=config.OFFICIAL_CHANNEL_LINK))
         if row_links:
             builder.row(*row_links)
 
