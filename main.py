@@ -229,6 +229,7 @@ class JoinCheckMiddleware:
         import time
 
         user_id = None
+        is_private_start = False
         if isinstance(event, Message):
             if not event.from_user or event.from_user.is_bot:
                 return await handler(event, data)
@@ -237,8 +238,8 @@ class JoinCheckMiddleware:
             if not text.startswith("/"):
                 return await handler(event, data)
 
-            if text.startswith("/start"):
-                return await handler(event, data)
+            if text.startswith("/start") and event.chat.type == "private":
+                is_private_start = True
 
             user_id = event.from_user.id
         elif isinstance(event, CallbackQuery):
@@ -265,7 +266,23 @@ class JoinCheckMiddleware:
             if db is not None:
                 try:
                     u = await db.get(User, user_id)
-                    started_dm = bool(u and getattr(u, "has_started_dm", False))
+                    if is_private_start:
+                        if u is None:
+                            u = User(
+                                user_id=user_id,
+                                username=event.from_user.username,
+                                first_name=event.from_user.first_name or "Trainer",
+                                coins=500,
+                                has_started_dm=True,
+                            )
+                            db.add(u)
+                            await db.commit()
+                        elif not getattr(u, "has_started_dm", False):
+                            u.has_started_dm = True
+                            await db.commit()
+                        started_dm = True
+                    else:
+                        started_dm = bool(u and getattr(u, "has_started_dm", False))
                 except Exception:
                     started_dm = True
             else:
